@@ -1,4 +1,3 @@
-const crypto = require('crypto');
 const User = require('../models/User');
 const PasswordResetRequest = require('../models/PasswordResetRequest');
 const ApiError = require('../utils/ApiError');
@@ -6,11 +5,12 @@ const asyncHandler = require('../utils/asyncHandler');
 const { requireFields, assertEnum } = require('../utils/validate');
 const { assertStrongPassword } = require('../utils/passwordStrength');
 const { sendPasswordResetCode } = require('../utils/mailer');
-const { notifyUser } = require('../utils/notify');
 const { PASSWORD_RESET_STATUSES, PASSWORD_RESET_CODE_TTL_MINUTES } = require('../config/constants');
+const { sixDigit, codeSentMessage, checkCode } = require('../utils/verificationCode');
 
-const sixDigit = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
-const { codeSentMessage } = require('../utils/verificationCode');
+/** Minimum wait between two reset emails to the same account, so the
+ * endpoint can't be used to flood someone's inbox. */
+const RESEND_COOLDOWN_SECONDS = 60;
 
 function findUserByIdentifier(identifier) {
   const raw = String(identifier).trim();
@@ -22,37 +22,64 @@ function findUserByIdentifier(identifier) {
 
 /**
  * POST /api/auth/forgot-password
- * A locked-out trainee submits their email/Student ID plus a short reason.
- * This never resets anything by itself — it only files a request that a
- * system_maintenance_admin manually reviews and approves (see approve()
- * below) before any reset code is ever issued.
+ * A locked-out trainee submits their email/Student ID (reason optional). A
+ * one-time reset code is generated and emailed to the account's registered
+ * address straight away — no admin approval step. The request is kept as a
+ * record that system_maintenance_admin can browse (see list() below).
  */
 exports.request = asyncHandler(async (req, res) => {
-  requireFields(req.body, ['identifier', 'reason']);
+  requireFields(req.body, ['identifier']);
 
   const user = await findUserByIdentifier(req.body.identifier);
   if (!user) throw ApiError.notFound('No account found with that email or Student/Cadet ID.');
 
-  const existingPending = await PasswordResetRequest.findOne({ userId: user._id, status: 'Pending' });
-  if (existingPending) {
-    throw ApiError.conflict('You already have a pending password reset request. Please wait for it to be reviewed.');
+  const latest = await PasswordResetRequest.findOne({ userId: user._id }).sort({ createdAt: -1 });
+  if (latest && Date.now() - latest.createdAt.getTime() < RESEND_COOLDOWN_SECONDS * 1000) {
+    throw new ApiError(429, `A reset code was just sent. Please wait ${RESEND_COOLDOWN_SECONDS} seconds before requesting another.`);
   }
 
+  const code = sixDigit();
   const request = await PasswordResetRequest.create({
     userId: user._id,
     email: user.email,
-    reason: String(req.body.reason).trim(),
+    reason: String(req.body.reason || '').trim(),
+    status: 'Code Sent',
+    resetCode: code,
+    resetCodeExpiresAt: new Date(Date.now() + PASSWORD_RESET_CODE_TTL_MINUTES * 60000),
   });
+
+  let mail;
+  try {
+    mail = await sendPasswordResetCode({
+      to: user.email,
+      name: user.name,
+      code,
+      minutes: PASSWORD_RESET_CODE_TTL_MINUTES,
+    });
+    codeSentMessage(mail); // throws in production when SMTP isn't configured
+  } catch (err) {
+    // The code never reached the trainee — don't leave a usable record (or
+    // trip the resend cooldown) for a request that went nowhere.
+    await PasswordResetRequest.deleteOne({ _id: request._id });
+    throw err;
+  }
+
+  // Only the newest code works: retire any earlier unused ones.
+  await PasswordResetRequest.updateMany(
+    { userId: user._id, _id: { $ne: request._id }, status: { $in: ['Code Sent', 'Approved', 'Pending'] } },
+    { $set: { status: 'Expired', resetCode: null, resetCodeExpiresAt: null } }
+  );
 
   res.status(201).json({
     success: true,
-    message: 'Your request has been submitted. A system administrator will review it and email you a reset code once verified.',
+    message: `${codeSentMessage(mail, 'your registered email')} It expires in ${PASSWORD_RESET_CODE_TTL_MINUTES} minutes.`,
     data: { id: request._id, status: request.status },
   });
 });
 
 /**
- * GET /api/password-reset-requests — system_maintenance_admin's review queue.
+ * GET /api/password-reset-requests — read-only log of reset requests for
+ * system_maintenance_admin.
  */
 exports.list = asyncHandler(async (req, res) => {
   const filter = {};
@@ -70,77 +97,6 @@ exports.list = asyncHandler(async (req, res) => {
 });
 
 /**
- * POST /api/password-reset-requests/:id/approve
- * Generates a one-time 6-digit code, emails it to the trainee's registered
- * address, and marks the request Approved. The code alone resets nothing —
- * exports.reset below still re-checks it matches, is unexpired, and unused.
- */
-exports.approve = asyncHandler(async (req, res) => {
-  const request = await PasswordResetRequest.findById(req.params.id).populate('userId', 'name email');
-  if (!request) throw ApiError.notFound('Request not found.');
-  if (request.status !== 'Pending') {
-    throw ApiError.conflict('This request has already been reviewed.');
-  }
-
-  const code = sixDigit();
-  request.status = 'Approved';
-  request.resetCode = code;
-  request.resetCodeExpiresAt = new Date(Date.now() + PASSWORD_RESET_CODE_TTL_MINUTES * 60000);
-  request.reviewNote = req.body.reviewNote || '';
-  request.reviewedBy = req.user._id;
-  request.reviewedAt = new Date();
-  await request.save();
-
-  const mail = await sendPasswordResetCode({
-    to: request.userId.email,
-    name: request.userId.name,
-    code,
-    minutes: PASSWORD_RESET_CODE_TTL_MINUTES,
-  });
-
-  await notifyUser(request.userId._id, {
-    title: 'Password reset approved',
-    message: 'Your password reset request was approved. Check your email for the reset code.',
-    type: 'system',
-    data: { requestId: request._id },
-  });
-
-  res.json({
-    success: true,
-    message: `Approved. ${codeSentMessage(mail, "the student's registered email")}`,
-    // resetCode is select:false in the schema, but a document just saved in
-    // memory still carries it — strip it here so it never leaves the server.
-    data: { ...request.toObject(), resetCode: undefined },
-  });
-});
-
-/** POST /api/password-reset-requests/:id/reject */
-exports.reject = asyncHandler(async (req, res) => {
-  requireFields(req.body, ['reviewNote']);
-
-  const request = await PasswordResetRequest.findById(req.params.id).populate('userId', 'name');
-  if (!request) throw ApiError.notFound('Request not found.');
-  if (request.status !== 'Pending') {
-    throw ApiError.conflict('This request has already been reviewed.');
-  }
-
-  request.status = 'Rejected';
-  request.reviewNote = req.body.reviewNote;
-  request.reviewedBy = req.user._id;
-  request.reviewedAt = new Date();
-  await request.save();
-
-  await notifyUser(request.userId._id, {
-    title: 'Password reset request rejected',
-    message: `Your password reset request was rejected. Reason: ${request.reviewNote}`,
-    type: 'system',
-    data: { requestId: request._id },
-  });
-
-  res.json({ success: true, data: request });
-});
-
-/**
  * POST /api/auth/reset-password
  * Final step: the trainee submits the emailed code plus a new password.
  */
@@ -154,25 +110,27 @@ exports.reset = asyncHandler(async (req, res) => {
 
   const request = await PasswordResetRequest.findOne({
     userId: user._id,
-    status: 'Approved',
+    status: { $in: ['Code Sent', 'Approved'] },
     resetCodeUsedAt: null,
   })
-    .select('+resetCode')
+    .select('+resetCode +resetCodeAttempts')
     .sort({ createdAt: -1 });
 
   if (!request || !request.resetCode) {
-    throw ApiError.badRequest('No approved reset request found. Please submit a new request.');
+    throw ApiError.badRequest('No active reset code found. Please request a new one.');
   }
-  if (request.resetCodeExpiresAt && request.resetCodeExpiresAt < new Date()) {
-    throw ApiError.badRequest('This reset code has expired. Please submit a new request.');
-  }
-  if (request.resetCode !== String(req.body.resetCode).trim()) {
-    throw ApiError.badRequest('Incorrect reset code.');
-  }
+  await checkCode(request, {
+    codeField: 'resetCode',
+    expiresField: 'resetCodeExpiresAt',
+    attemptsField: 'resetCodeAttempts',
+    input: req.body.resetCode,
+    restartHint: 'Please request a new reset code.',
+  });
 
   user.password = req.body.newPassword;
   await user.save();
 
+  request.status = 'Completed';
   request.resetCodeUsedAt = new Date();
   await request.save();
 

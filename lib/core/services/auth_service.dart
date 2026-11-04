@@ -136,14 +136,13 @@ class AuthService {
     return data;
   }
 
-  /// Files a forgot-password request. This does NOT reset anything by
-  /// itself — a system_maintenance_admin manually reviews and approves it
-  /// in the admin panel before a reset code is emailed (see
+  /// Files a forgot-password request, which immediately emails a one-time
+  /// reset code to the account's registered address (used in
   /// [resetPassword] below). Returns the raw response so the screen can
   /// show the server's own confirmation message.
   Future<Map<String, dynamic>> forgotPassword({
     required String identifier,
-    required String reason,
+    String reason = '',
   }) {
     return _api.post('/auth/forgot-password', body: {
       'identifier': identifier.trim(),
@@ -151,7 +150,7 @@ class AuthService {
     });
   }
 
-  /// Final step once the trainee has the code emailed after admin approval.
+  /// Final step once the trainee has the emailed reset code.
   Future<Map<String, dynamic>> resetPassword({
     required String identifier,
     required String resetCode,

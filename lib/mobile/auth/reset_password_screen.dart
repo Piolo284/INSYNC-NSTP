@@ -3,8 +3,8 @@ import '../../core/constants/app_colors.dart';
 import '../../core/services/services.dart';
 import '../../core/widgets/async_view.dart';
 
-/// Final step of the forgot-password flow: the trainee enters the code a
-/// system_maintenance_admin's approval emailed them, plus a new password.
+/// Final step of the forgot-password flow: the trainee enters the code that
+/// was emailed to them when they requested a reset, plus a new password.
 /// [loginScreenBuilder] builds whichever of the four login screens (CWTS/
 /// ROTC, trainee/officer) started this flow, so a successful reset can
 /// return the trainee to the right one.
@@ -117,7 +117,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Once your request is approved, a 6-digit reset code is emailed to your registered address. Enter it below with your new password.',
+                'A 6-digit reset code was sent to your registered email address. Enter it below with your new password.',
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
               ),
               const SizedBox(height: 26),

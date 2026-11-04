@@ -102,8 +102,6 @@ router.get('/', (_req, res) => {
       'DELETE /api/master-enrollment/:id',
       'DELETE /api/master-enrollment',
       'GET    /api/password-reset-requests',
-      'POST   /api/password-reset-requests/:id/approve',
-      'POST   /api/password-reset-requests/:id/reject',
       'GET    /api/system/config',
       'PUT    /api/system/config/general',
       'PUT    /api/system/config/maintenance',

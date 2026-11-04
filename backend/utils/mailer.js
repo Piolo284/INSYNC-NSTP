@@ -82,7 +82,7 @@ async function sendPasswordResetCode({ to, name, code, minutes }) {
   const subject = 'Your NSTP Portal password reset code';
   const text =
     `Hi ${name},\n\n` +
-    `Your password reset request has been approved. Your reset code is: ${code}\n\n` +
+    `We received a request to reset your password. Your reset code is: ${code}\n\n` +
     `This code expires in ${minutes} minutes.\n\n` +
     `If you did not request a password reset, please contact your NSTP administrator.`;
 

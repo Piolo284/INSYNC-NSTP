@@ -4,11 +4,10 @@ import '../../core/services/services.dart';
 import '../../core/widgets/async_view.dart';
 import 'reset_password_screen.dart';
 
-/// Step 1 of the forgot-password flow: the trainee tells us who they are and
-/// why they're locked out. This never resets anything by itself — a
-/// system_maintenance_admin reviews it in the admin panel and, once they've
-/// verified the trainee's identity, approves it — which is what actually
-/// emails a reset code (see [ResetPasswordScreen]).
+/// Step 1 of the forgot-password flow: the trainee enters their Student ID or
+/// email and a one-time reset code is emailed to their registered address
+/// right away. They then enter it on [ResetPasswordScreen]. The request is
+/// also logged for system_maintenance_admin, but needs no approval.
 class ForgotPasswordRequestScreen extends StatefulWidget {
   const ForgotPasswordRequestScreen({super.key, required this.loginScreenBuilder});
 
@@ -20,29 +19,20 @@ class ForgotPasswordRequestScreen extends StatefulWidget {
 
 class _ForgotPasswordRequestScreenState extends State<ForgotPasswordRequestScreen> {
   final TextEditingController _identifierController = TextEditingController();
-  final TextEditingController _reasonController = TextEditingController();
 
   bool _isSubmitting = false;
-  bool _submitted = false;
-  String _resultMessage = '';
 
   @override
   void dispose() {
     _identifierController.dispose();
-    _reasonController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     final identifier = _identifierController.text.trim();
-    final reason = _reasonController.text.trim();
 
     if (identifier.isEmpty) {
       AppSnack.error(context, 'Please enter your Student/Cadet ID or email.');
-      return;
-    }
-    if (reason.isEmpty) {
-      AppSnack.error(context, 'Please briefly tell us why you need a reset.');
       return;
     }
 
@@ -50,14 +40,13 @@ class _ForgotPasswordRequestScreenState extends State<ForgotPasswordRequestScree
     try {
       final response = await AuthService.instance.forgotPassword(
         identifier: identifier,
-        reason: reason,
       );
       if (!mounted) return;
-      setState(() {
-        _submitted = true;
-        _resultMessage = (response['message'] as String?) ??
-            'Your request has been submitted. A system administrator will review it.';
-      });
+      AppSnack.success(
+        context,
+        (response['message'] as String?) ?? 'A reset code was sent to your registered email.',
+      );
+      _goToEnterCode();
     } catch (error) {
       if (!mounted) return;
       AppSnack.error(context, describeError(error));
@@ -94,7 +83,7 @@ class _ForgotPasswordRequestScreenState extends State<ForgotPasswordRequestScree
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(28, 16, 28, 32),
-          child: _submitted ? _buildSubmittedView() : _buildFormView(),
+          child: _buildFormView(),
         ),
       ),
     );
@@ -112,7 +101,7 @@ class _ForgotPasswordRequestScreenState extends State<ForgotPasswordRequestScree
         ),
         const SizedBox(height: 6),
         const Text(
-          'A system administrator manually verifies every request before a reset code is issued — this keeps your account safe even if someone else knows your email.',
+          'Enter your Student ID or email and we will send a 6-digit reset code to the email address registered on your account.',
           style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
         ),
         const SizedBox(height: 26),
@@ -120,26 +109,11 @@ class _ForgotPasswordRequestScreenState extends State<ForgotPasswordRequestScree
         const SizedBox(height: 6),
         TextField(
           controller: _identifierController,
-          textInputAction: TextInputAction.next,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _isSubmitting ? null : _submit(),
           decoration: const InputDecoration(
             hintText: 'Enter your Student ID / Email',
             prefixIcon: Icon(Icons.person_outline, color: AppColors.primaryMaroon, size: 20),
-          ),
-        ),
-        const SizedBox(height: 18),
-        const _FieldLabel('Why do you need a reset?'),
-        const SizedBox(height: 6),
-        TextField(
-          controller: _reasonController,
-          maxLines: 3,
-          textInputAction: TextInputAction.done,
-          decoration: const InputDecoration(
-            hintText: 'e.g. I forgot my password after reinstalling the app.',
-            alignLabelWithHint: true,
-            prefixIcon: Padding(
-              padding: EdgeInsets.only(bottom: 40),
-              child: Icon(Icons.edit_note_outlined, color: AppColors.primaryMaroon, size: 20),
-            ),
           ),
         ),
         const SizedBox(height: 26),
@@ -157,7 +131,7 @@ class _ForgotPasswordRequestScreenState extends State<ForgotPasswordRequestScree
                     ),
                   )
                 : const Text(
-                    'SUBMIT REQUEST',
+                    'SEND RESET CODE',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 1),
                   ),
           ),
@@ -170,57 +144,6 @@ class _ForgotPasswordRequestScreenState extends State<ForgotPasswordRequestScree
               'Already have a reset code?',
               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.primaryMaroon),
             ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSubmittedView() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 12),
-        const Icon(Icons.check_circle_outline, color: AppColors.success, size: 56),
-        const SizedBox(height: 16),
-        const Text(
-          'Request submitted',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-        ),
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.greenLight,
-            borderRadius: BorderRadius.circular(AppColors.radiusSm),
-          ),
-          child: Text(
-            _resultMessage,
-            style: const TextStyle(fontSize: 13, color: AppColors.textPrimary, height: 1.5),
-          ),
-        ),
-        const SizedBox(height: 26),
-        SizedBox(
-          height: 50,
-          child: ElevatedButton(
-            onPressed: _goToEnterCode,
-            child: const Text(
-              'I HAVE MY RESET CODE',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 1),
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-        SizedBox(
-          height: 50,
-          child: OutlinedButton(
-            onPressed: () => Navigator.pushAndRemoveUntil(
-              context,
-              MaterialPageRoute(builder: widget.loginScreenBuilder),
-              (route) => false,
-            ),
-            child: const Text('BACK TO LOGIN', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 1)),
           ),
         ),
       ],

@@ -8,7 +8,7 @@ import { resolveFileUrl } from '../api/client';
  * Separate nav for system_maintenance_admin — deliberately carries none of
  * Sidebar.jsx's NSTP-data links (Students, Grades, Announcements, etc.), not
  * merely hidden ones, since this role must never see them exist. Masterlist,
- * password reset request review, Programs & Brigades management, and the
+ * the password reset request log, Programs & Brigades management, and the
  * account-security audit log all live here exclusively — super_admin has
  * none of them.
  */

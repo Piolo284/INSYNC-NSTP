@@ -1,11 +1,15 @@
 import React, { useCallback, useState } from 'react';
-import { KeyRound, CheckCircle2, XCircle, ChevronDown, X } from 'lucide-react';
+import { KeyRound, ChevronDown } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import AsyncSection from '../components/AsyncSection';
-import { useApi, errorMessage } from '../hooks/useApi';
+import { useApi } from '../hooks/useApi';
 import { passwordResetApi } from '../api/passwordReset';
 
 const STATUS_COLORS = {
+  'Code Sent': { bg: '#EFF6FF', color: '#2563EB' },
+  Completed: { bg: '#ECFDF5', color: '#059669' },
+  Expired: { bg: '#F3F4F6', color: '#6B7280' },
+  // Older records from the previous admin-approval flow.
   Pending: { bg: '#FFF7ED', color: '#D97706' },
   Approved: { bg: '#ECFDF5', color: '#059669' },
   Rejected: { bg: '#FEF2F2', color: '#DC2626' },
@@ -32,8 +36,7 @@ function CustomSelect({ value, onChange, options }) {
 }
 
 export default function PasswordResetRequests() {
-  const [statusFilter, setStatusFilter] = useState('Pending');
-  const [reviewTarget, setReviewTarget] = useState(null); // { request, decision: 'Approved'|'Rejected' }
+  const [statusFilter, setStatusFilter] = useState('All Status');
 
   const fetcher = useCallback(async () => {
     const params = {};
@@ -55,11 +58,11 @@ export default function PasswordResetRequests() {
               <KeyRound size={22} color="var(--text-primary)" strokeWidth={2.2} />
               <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>Password Reset Requests</h2>
             </div>
-            <CustomSelect value={statusFilter} onChange={setStatusFilter} options={['All Status', 'Pending', 'Approved', 'Rejected']} />
+            <CustomSelect value={statusFilter} onChange={setStatusFilter} options={['All Status', 'Code Sent', 'Completed', 'Expired']} />
           </div>
 
           <p style={{ margin: '0 0 18px', fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            Verify the trainee's identity yourself (student ID, contact info, or in person) before approving. Approving generates a one-time reset code and emails it to the address on file — it is never shown here once delivered.
+            A record of every forgot-password request. The one-time reset code is emailed automatically to the address on file — no approval is needed, and the code is never shown here. "Completed" means the trainee used the code to set a new password.
           </p>
 
           <AsyncSection
@@ -71,7 +74,7 @@ export default function PasswordResetRequests() {
           >
             <div style={{ display: 'grid', gap: '12px' }}>
               {requests.map((r) => {
-                const sc = STATUS_COLORS[r.status] || STATUS_COLORS.Pending;
+                const sc = STATUS_COLORS[r.status] || STATUS_COLORS.Expired;
                 const user = r.userId || {};
                 return (
                   <div key={r._id} style={{ border: '1px solid var(--border)', borderRadius: '10px', padding: '16px 20px', boxShadow: 'var(--shadow)', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -86,26 +89,23 @@ export default function PasswordResetRequests() {
                       <p style={{ margin: '6px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
                         {user.studentId || '—'} · {r.email}
                       </p>
-                      <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-primary)' }}>Reason: {r.reason}</p>
+                      {r.reason && (
+                        <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-primary)' }}>Reason: {r.reason}</p>
+                      )}
                       <p style={{ margin: '4px 0 0', fontSize: '11.5px', color: 'var(--text-secondary)' }}>
                         Requested {new Date(r.createdAt).toLocaleString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
                       </p>
-                      {r.status !== 'Pending' && (
+                      {r.resetCodeUsedAt && (
+                        <p style={{ margin: '4px 0 0', fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                          Password reset {new Date(r.resetCodeUsedAt).toLocaleString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                        </p>
+                      )}
+                      {r.reviewedAt && (
                         <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
                           {r.status} by {r.reviewedBy?.name || 'system'}{r.reviewNote ? ` — ${r.reviewNote}` : ''}
                         </p>
                       )}
                     </div>
-                    {r.status === 'Pending' && (
-                      <div style={{ display: 'flex', gap: '8px' }}>
-                        <button onClick={() => setReviewTarget({ request: r, decision: 'Approved' })} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '8px', border: '1.5px solid #059669', background: 'transparent', color: '#059669', fontSize: '13px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
-                          <CheckCircle2 size={15} /> Approve
-                        </button>
-                        <button onClick={() => setReviewTarget({ request: r, decision: 'Rejected' })} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '8px', border: '1.5px solid #DC2626', background: 'transparent', color: '#DC2626', fontSize: '13px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
-                          <XCircle size={15} /> Reject
-                        </button>
-                      </div>
-                    )}
                   </div>
                 );
               })}
@@ -113,93 +113,6 @@ export default function PasswordResetRequests() {
           </AsyncSection>
         </section>
       </main>
-
-      {reviewTarget && (
-        <ReviewModal
-          request={reviewTarget.request}
-          decision={reviewTarget.decision}
-          onClose={() => setReviewTarget(null)}
-          onDone={() => { setReviewTarget(null); refetch(); }}
-        />
-      )}
-    </div>
-  );
-}
-
-function ReviewModal({ request, decision, onClose, onDone }) {
-  const isApprove = decision === 'Approved';
-  const [reviewNote, setReviewNote] = useState('');
-  const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState(null);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setSubmitting(true);
-    try {
-      const res = isApprove
-        ? await passwordResetApi.approve(request._id, reviewNote)
-        : await passwordResetApi.reject(request._id, reviewNote);
-      if (isApprove) {
-        setResult(res.message);
-      } else {
-        onDone();
-      }
-    } catch (err) {
-      setError(errorMessage(err, 'Unable to save the decision.'));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(17,24,39,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }} onClick={result ? onDone : onClose}>
-      <div style={{ background: '#fff', borderRadius: 'var(--radius)', padding: '28px', width: 'min(460px, 100%)', boxShadow: 'var(--shadow-lg)' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800 }}>
-            {isApprove ? 'Approve' : 'Reject'} request from {request.userId?.name || 'this user'}
-          </h3>
-          <button onClick={result ? onDone : onClose} style={{ border: 0, background: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}><X size={20} /></button>
-        </div>
-
-        {result ? (
-          <div>
-            <p style={{ fontSize: '13.5px', color: 'var(--text-primary)', lineHeight: 1.6 }}>{result}</p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px' }}>
-              <button onClick={onDone} style={{ padding: '10px 20px', borderRadius: '8px', border: 'none', background: 'var(--maroon)', color: '#fff', fontSize: '13px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Done</button>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit}>
-            <p style={{ margin: '0 0 14px', fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              Requested reason: "{request.reason}"
-              {isApprove
-                ? ' — approving emails a one-time reset code to ' + request.email + '.'
-                : ''}
-            </p>
-            {error && <div style={{ background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#B91C1C', borderRadius: '8px', padding: '10px 14px', fontSize: '12.5px', marginBottom: '14px' }}>{error}</div>}
-
-            <label style={{ display: 'grid', gap: '6px', fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
-              {isApprove ? 'Verification note (optional)' : 'Reason for rejection'}
-              <textarea
-                required={!isApprove}
-                value={reviewNote}
-                onChange={(e) => setReviewNote(e.target.value)}
-                placeholder={isApprove ? 'e.g. Verified via Student ID and phone call.' : 'Let the student know why this was rejected.'}
-                style={{ width: '100%', minHeight: '80px', resize: 'vertical', border: '1px solid var(--border)', borderRadius: '7px', padding: '10px 12px', fontFamily: 'inherit', fontSize: '13px', outline: 'none' }}
-              />
-            </label>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '20px' }}>
-              <button type="button" onClick={onClose} style={{ padding: '10px 20px', borderRadius: '8px', border: '1px solid var(--border)', background: '#fff', color: 'var(--text-primary)', fontSize: '13px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Cancel</button>
-              <button type="submit" disabled={submitting} style={{ padding: '10px 20px', borderRadius: '8px', border: 'none', background: isApprove ? '#059669' : '#DC2626', color: '#fff', fontSize: '13px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', opacity: submitting ? 0.7 : 1 }}>
-                {submitting ? 'Saving...' : isApprove ? 'Approve & Send Code' : 'Reject'}
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
     </div>
   );
 }

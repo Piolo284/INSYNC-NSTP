@@ -101,10 +101,12 @@ const CONTEST_STATUSES = ['Pending', 'Approved', 'Rejected'];
  * absence entirely. See attendanceContestController.review. */
 const CONTEST_APPROVAL_TYPES = ['Excused', 'Present'];
 
-/** A trainee's forgot-password request, manually reviewed by
- * system_maintenance_admin before any reset code is issued — see
- * controllers/passwordResetController.js. */
-const PASSWORD_RESET_STATUSES = ['Pending', 'Approved', 'Rejected'];
+/** A trainee's forgot-password request. The reset code is emailed
+ * automatically ('Code Sent'); it becomes 'Completed' once used, or
+ * 'Expired' when superseded by a newer request. 'Pending', 'Approved' and
+ * 'Rejected' are from the older admin-review flow and remain only so
+ * existing records still validate — see controllers/passwordResetController.js. */
+const PASSWORD_RESET_STATUSES = ['Code Sent', 'Completed', 'Expired', 'Pending', 'Approved', 'Rejected'];
 
 const CERTIFICATE_STATUSES = ['Pending', 'Approved', 'Rejected'];
 /** The only certificate a trainee may request (enforced in
@@ -149,7 +151,7 @@ const grading = (program) => {
   };
 };
 
-/** How long an approved password reset code stays valid before the trainee
+/** How long an emailed password reset code stays valid before the trainee
  * must submit a fresh request. */
 const PASSWORD_RESET_CODE_TTL_MINUTES = num('PASSWORD_RESET_CODE_TTL_MINUTES', 30);
 
