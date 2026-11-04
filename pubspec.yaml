@@ -1,7 +1,7 @@
 name: marsu_nstp_portal
 description: "Marinduque State University NSTP Management System"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.10.7
