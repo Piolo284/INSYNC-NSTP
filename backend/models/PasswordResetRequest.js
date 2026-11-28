@@ -18,6 +18,11 @@ const passwordResetRequestSchema = new mongoose.Schema(
     resetCodeAttempts: { type: Number, default: 0, select: false },
     resetCodeExpiresAt: { type: Date, default: null },
     resetCodeUsedAt: { type: Date, default: null },
+    // Log details for the admin page: wrong codes entered, and why a
+    // request ended without a password change (code expired, too many
+    // wrong codes, replaced by a newer request…).
+    failedAttempts: { type: Number, default: 0 },
+    failureReason: { type: String, default: '' },
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     reviewNote: { type: String, default: '' },
     reviewedAt: { type: Date, default: null },

@@ -1,15 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/services.dart';
-import '../../../../core/widgets/app_card.dart';
-import '../../../../core/widgets/async_view.dart';
+import '../../../../core/widgets/developers_card.dart';
 
 class CwtsAboutScreen extends StatelessWidget {
   const CwtsAboutScreen({super.key});
-
-  void _notYetAvailable(BuildContext context, String feature) {
-    AppSnack.info(context, '$feature is not available yet.');
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -92,75 +87,10 @@ class CwtsAboutScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 28),
-            const SectionHeader(title: 'Developer'),
-            const SizedBox(height: 10),
-            const AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Marinduque State University',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    'Information Computing Sciences Unit',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            const SectionHeader(title: 'Legal'),
-            const SizedBox(height: 10),
-            AppCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  _linkTile(
-                    label: 'Privacy Policy',
-                    onTap: () => _notYetAvailable(context, 'The privacy policy'),
-                  ),
-                  _divider(),
-                  _linkTile(
-                    label: 'Terms and Conditions',
-                    onTap: () => _notYetAvailable(context, 'Terms and conditions'),
-                  ),
-                  _divider(),
-                  _linkTile(
-                    label: 'Licenses',
-                    onTap: () => _notYetAvailable(context, 'The licenses page'),
-                  ),
-                ],
-              ),
-            ),
+            const DevelopersCard(),
           ],
         ),
       ),
     );
-  }
-
-  Widget _linkTile({required String label, required VoidCallback onTap}) {
-    return ListTile(
-      onTap: onTap,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-      title: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
-          color: AppColors.textPrimary,
-        ),
-      ),
-      trailing: const Icon(Icons.arrow_forward_ios, color: AppColors.textSecondary, size: 14),
-    );
-  }
-
-  Widget _divider() {
-    return const Divider(height: 1, color: AppColors.border, indent: 16, endIndent: 16);
   }
 }

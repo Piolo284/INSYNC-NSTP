@@ -1,23 +1,37 @@
-import React, { useCallback, useState } from 'react';
-import { KeyRound, ChevronDown } from 'lucide-react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { KeyRound, ChevronDown, CheckCircle2, Clock, XCircle } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import AsyncSection from '../components/AsyncSection';
 import { useApi } from '../hooks/useApi';
 import { passwordResetApi } from '../api/passwordReset';
 
-const STATUS_COLORS = {
-  'Code Sent': { bg: '#EFF6FF', color: '#2563EB' },
-  Completed: { bg: '#ECFDF5', color: '#059669' },
-  Expired: { bg: '#F3F4F6', color: '#6B7280' },
-  // Older records from the previous admin-approval flow.
-  Pending: { bg: '#FFF7ED', color: '#D97706' },
-  Approved: { bg: '#ECFDF5', color: '#059669' },
-  Rejected: { bg: '#FEF2F2', color: '#DC2626' },
+/**
+ * How each stored status is shown. There is no approval step: the code is
+ * emailed automatically, so a request either ends with a changed password
+ * (Successful), is still waiting for the user to enter the code, or ended
+ * without a change (Not Successful — the reason is shown on the card).
+ * The backend converts records from the old approval flow on read.
+ */
+const RESULTS = {
+  Completed: { label: 'Successful', bg: '#ECFDF5', color: '#059669', Icon: CheckCircle2 },
+  'Code Sent': { label: 'Waiting for Code', bg: '#EFF6FF', color: '#2563EB', Icon: Clock },
+  Expired: { label: 'Not Successful', bg: '#FEF2F2', color: '#DC2626', Icon: XCircle },
 };
+const resultOf = (status) => RESULTS[status] || RESULTS.Expired;
+
+const FILTERS = [
+  { label: 'All Results', status: null },
+  { label: 'Successful', status: 'Completed' },
+  { label: 'Waiting for Code', status: 'Code Sent' },
+  { label: 'Not Successful', status: 'Expired' },
+];
+
+const fmtDate = (d) =>
+  new Date(d).toLocaleString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 function CustomSelect({ value, onChange, options }) {
   return (
-    <div style={{ position: 'relative', minWidth: '150px' }}>
+    <div style={{ position: 'relative', minWidth: '170px' }}>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -35,18 +49,46 @@ function CustomSelect({ value, onChange, options }) {
   );
 }
 
-export default function PasswordResetRequests() {
-  const [statusFilter, setStatusFilter] = useState('All Status');
+function SummaryTile({ label, count, color, bg, Icon }) {
+  return (
+    <div style={{ flex: '1 1 160px', display: 'flex', alignItems: 'center', gap: '12px', padding: '14px 16px', borderRadius: '10px', border: '1px solid var(--border)', background: '#fff' }}>
+      <div style={{ width: 36, height: 36, borderRadius: '50%', background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Icon size={18} color={color} />
+      </div>
+      <div>
+        <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.1 }}>{count}</div>
+        <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{label}</div>
+      </div>
+    </div>
+  );
+}
 
+export default function PasswordResetRequests() {
+  const [filterLabel, setFilterLabel] = useState(FILTERS[0].label);
+
+  // Always fetch everything so the summary counts stay accurate; filter
+  // on the client.
   const fetcher = useCallback(async () => {
-    const params = {};
-    if (statusFilter !== 'All Status') params.status = statusFilter;
-    const res = await passwordResetApi.list(params);
+    const res = await passwordResetApi.list({});
     return res.data || [];
-  }, [statusFilter]);
+  }, []);
 
   const { data, loading, error, refetch } = useApi(fetcher, [fetcher]);
-  const requests = data || [];
+  const all = useMemo(() => data || [], [data]);
+
+  const counts = useMemo(() => {
+    const c = { Completed: 0, 'Code Sent': 0, Expired: 0 };
+    all.forEach((r) => {
+      const key = RESULTS[r.status] ? r.status : 'Expired';
+      c[key] += 1;
+    });
+    return c;
+  }, [all]);
+
+  const activeStatus = FILTERS.find((f) => f.label === filterLabel)?.status;
+  const requests = activeStatus
+    ? all.filter((r) => (RESULTS[r.status] ? r.status : 'Expired') === activeStatus)
+    : all;
 
   return (
     <div style={{ minHeight: '100vh', paddingBottom: '40px' }}>
@@ -56,56 +98,76 @@ export default function PasswordResetRequests() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <KeyRound size={22} color="var(--text-primary)" strokeWidth={2.2} />
-              <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>Password Reset Requests</h2>
+              <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>Password Reset Log</h2>
             </div>
-            <CustomSelect value={statusFilter} onChange={setStatusFilter} options={['All Status', 'Code Sent', 'Completed', 'Expired']} />
+            <CustomSelect value={filterLabel} onChange={setFilterLabel} options={FILTERS.map((f) => f.label)} />
           </div>
 
           <p style={{ margin: '0 0 18px', fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            A record of every forgot-password request. The one-time reset code is emailed automatically to the address on file — no approval is needed, and the code is never shown here. "Completed" means the trainee used the code to set a new password.
+            Users who used Forgot Password. No approval is needed — the one-time reset code is emailed automatically
+            to the address on file and is never shown here. <strong>Successful</strong> means the user entered the code
+            and set a new password.
           </p>
+
+          {!loading && !error && (
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '18px' }}>
+              <SummaryTile {...RESULTS.Completed} label="Successful" count={counts.Completed} />
+              <SummaryTile {...RESULTS['Code Sent']} label="Waiting for Code" count={counts['Code Sent']} />
+              <SummaryTile {...RESULTS.Expired} label="Not Successful" count={counts.Expired} />
+            </div>
+          )}
 
           <AsyncSection
             loading={loading}
             error={error}
             onRetry={refetch}
             isEmpty={!loading && !error && requests.length === 0}
-            emptyMessage="No password reset requests found."
+            emptyMessage="No password reset records found."
           >
             <div style={{ display: 'grid', gap: '12px' }}>
               {requests.map((r) => {
-                const sc = STATUS_COLORS[r.status] || STATUS_COLORS.Expired;
+                const res = resultOf(r.status);
                 const user = r.userId || {};
                 return (
-                  <div key={r._id} style={{ border: '1px solid var(--border)', borderRadius: '10px', padding: '16px 20px', boxShadow: 'var(--shadow)', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <div style={{ flex: 1, minWidth: '240px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '14px' }}>{user.name || 'Unknown user'}</strong>
-                        <span style={{ fontSize: '10px', fontWeight: 700, padding: '2px 8px', borderRadius: '10px', background: sc.bg, color: sc.color }}>{r.status}</span>
-                        {user.role && (
-                          <span style={{ fontSize: '10px', fontWeight: 700, padding: '2px 8px', borderRadius: '10px', background: '#F3F4F6', color: 'var(--text-secondary)' }}>{user.role}</span>
-                        )}
-                      </div>
-                      <p style={{ margin: '6px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
-                        {user.studentId || '—'} · {r.email}
-                      </p>
-                      {r.reason && (
-                        <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-primary)' }}>Reason: {r.reason}</p>
-                      )}
-                      <p style={{ margin: '4px 0 0', fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-                        Requested {new Date(r.createdAt).toLocaleString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                      </p>
-                      {r.resetCodeUsedAt && (
-                        <p style={{ margin: '4px 0 0', fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-                          Password reset {new Date(r.resetCodeUsedAt).toLocaleString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                        </p>
-                      )}
-                      {r.reviewedAt && (
-                        <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
-                          {r.status} by {r.reviewedBy?.name || 'system'}{r.reviewNote ? ` — ${r.reviewNote}` : ''}
-                        </p>
+                  <div key={r._id} style={{ border: '1px solid var(--border)', borderLeft: `4px solid ${res.color}`, borderRadius: '10px', padding: '16px 20px', boxShadow: 'var(--shadow)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: '14px' }}>{user.name || 'Unknown user'}</strong>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '10px', fontWeight: 700, padding: '2px 8px', borderRadius: '10px', background: res.bg, color: res.color }}>
+                        <res.Icon size={11} /> {res.label}
+                      </span>
+                      {user.role && (
+                        <span style={{ fontSize: '10px', fontWeight: 700, padding: '2px 8px', borderRadius: '10px', background: '#F3F4F6', color: 'var(--text-secondary)' }}>{user.role}</span>
                       )}
                     </div>
+                    <p style={{ margin: '6px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
+                      {user.studentId || '—'} · {r.email}
+                    </p>
+                    {r.reason && (
+                      <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-primary)' }}>Reason: {r.reason}</p>
+                    )}
+                    <p style={{ margin: '4px 0 0', fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                      Requested {fmtDate(r.createdAt)}
+                    </p>
+                    {r.status === 'Completed' && r.resetCodeUsedAt && (
+                      <p style={{ margin: '4px 0 0', fontSize: '11.5px', color: res.color, fontWeight: 600 }}>
+                        Password changed {fmtDate(r.resetCodeUsedAt)}
+                      </p>
+                    )}
+                    {r.status === 'Code Sent' && r.resetCodeExpiresAt && (
+                      <p style={{ margin: '4px 0 0', fontSize: '11.5px', color: res.color, fontWeight: 600 }}>
+                        Code emailed — valid until {fmtDate(r.resetCodeExpiresAt)}
+                      </p>
+                    )}
+                    {r.status !== 'Completed' && r.status !== 'Code Sent' && (
+                      <p style={{ margin: '4px 0 0', fontSize: '11.5px', color: res.color, fontWeight: 600 }}>
+                        {r.failureReason || 'Password was not changed'}
+                      </p>
+                    )}
+                    {r.failedAttempts > 0 && (
+                      <p style={{ margin: '4px 0 0', fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                        Wrong codes entered: {r.failedAttempts}
+                      </p>
+                    )}
                   </div>
                 );
               })}

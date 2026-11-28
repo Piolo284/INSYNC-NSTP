@@ -7,6 +7,7 @@ const { assertStrongPassword } = require('../utils/passwordStrength');
 const { sendPasswordResetCode } = require('../utils/mailer');
 const { PASSWORD_RESET_STATUSES, PASSWORD_RESET_CODE_TTL_MINUTES } = require('../config/constants');
 const { sixDigit, codeSentMessage, checkCode } = require('../utils/verificationCode');
+const { logAccountActivity } = require('../utils/accountActivity');
 
 /** Minimum wait between two reset emails to the same account, so the
  * endpoint can't be used to flood someone's inbox. */
@@ -67,7 +68,14 @@ exports.request = asyncHandler(async (req, res) => {
   // Only the newest code works: retire any earlier unused ones.
   await PasswordResetRequest.updateMany(
     { userId: user._id, _id: { $ne: request._id }, status: { $in: ['Code Sent', 'Approved', 'Pending'] } },
-    { $set: { status: 'Expired', resetCode: null, resetCodeExpiresAt: null } }
+    {
+      $set: {
+        status: 'Expired',
+        resetCode: null,
+        resetCodeExpiresAt: null,
+        failureReason: 'Replaced by a newer request',
+      },
+    }
   );
 
   res.status(201).json({
@@ -78,10 +86,38 @@ exports.request = asyncHandler(async (req, res) => {
 });
 
 /**
- * GET /api/password-reset-requests — read-only log of reset requests for
- * system_maintenance_admin.
+ * Brings stored statuses up to date before listing:
+ *  • "Code Sent" whose code ran out → Expired ("Code expired — not used").
+ *  • Records from the old admin-approval flow (Pending / Approved /
+ *    Rejected) → Completed if the code was used, otherwise Expired. There
+ *    is no approval step any more, so those states shouldn't show up.
+ */
+async function normalizeStatuses() {
+  const now = new Date();
+  await Promise.all([
+    PasswordResetRequest.updateMany(
+      { status: 'Code Sent', resetCodeExpiresAt: { $lt: now } },
+      { $set: { status: 'Expired', resetCode: null, failureReason: 'Code expired — not used' } }
+    ),
+    PasswordResetRequest.updateMany(
+      { status: { $in: ['Pending', 'Approved', 'Rejected'] }, resetCodeUsedAt: { $ne: null } },
+      { $set: { status: 'Completed' } }
+    ),
+    PasswordResetRequest.updateMany(
+      { status: { $in: ['Pending', 'Approved', 'Rejected'] }, resetCodeUsedAt: null },
+      { $set: { status: 'Expired', resetCode: null, failureReason: 'Code not used' } }
+    ),
+  ]);
+}
+
+/**
+ * GET /api/password-reset-requests — read-only log of forgot-password
+ * requests for system_maintenance_admin: who asked, and whether the
+ * password was actually changed.
  */
 exports.list = asyncHandler(async (req, res) => {
+  await normalizeStatuses();
+
   const filter = {};
   if (req.query.status) {
     assertEnum(req.query.status, PASSWORD_RESET_STATUSES, 'status');
@@ -90,7 +126,7 @@ exports.list = asyncHandler(async (req, res) => {
 
   const requests = await PasswordResetRequest.find(filter)
     .populate('userId', 'name email studentId role program')
-    .populate('reviewedBy', 'name')
+    .select('-reviewedBy -reviewNote -reviewedAt')
     .sort({ createdAt: -1 });
 
   res.json({ success: true, count: requests.length, data: requests });
@@ -119,20 +155,36 @@ exports.reset = asyncHandler(async (req, res) => {
   if (!request || !request.resetCode) {
     throw ApiError.badRequest('No active reset code found. Please request a new one.');
   }
-  await checkCode(request, {
-    codeField: 'resetCode',
-    expiresField: 'resetCodeExpiresAt',
-    attemptsField: 'resetCodeAttempts',
-    input: req.body.resetCode,
-    restartHint: 'Please request a new reset code.',
-  });
+  try {
+    await checkCode(request, {
+      codeField: 'resetCode',
+      expiresField: 'resetCodeExpiresAt',
+      attemptsField: 'resetCodeAttempts',
+      input: req.body.resetCode,
+      restartHint: 'Please request a new reset code.',
+    });
+  } catch (err) {
+    // Record the failed try for the admin log. checkCode wipes the code
+    // when it has expired or after too many wrong guesses — that request
+    // is finished, so mark it as not successful.
+    const expired = /expired/i.test(err.message);
+    if (!expired) request.failedAttempts = (request.failedAttempts || 0) + 1;
+    if (!request.resetCode) {
+      request.status = 'Expired';
+      request.failureReason = expired ? 'Code expired — not used' : 'Too many incorrect codes';
+    }
+    await request.save();
+    throw err;
+  }
 
   user.password = req.body.newPassword;
   await user.save();
 
   request.status = 'Completed';
   request.resetCodeUsedAt = new Date();
+  request.failureReason = '';
   await request.save();
+  await logAccountActivity(user._id, 'password_changed', 'Password reset through Forgot Password.');
 
   res.json({ success: true, message: 'Password reset. You can now log in with your new password.' });
 });

@@ -270,57 +270,12 @@ class _CwtsOfficerCreateQrScreenState extends State<CwtsOfficerCreateQrScreen> {
       _pollTimer?.cancel();
       await AttendanceService.instance.closeSession(id);
       if (!mounted) return;
-      await _showSessionSummary();
-      if (!mounted) return;
       Navigator.pop(context);
     } catch (error) {
       if (!mounted) return;
       AppSnack.error(context, describeError(error));
       _startPolling();
     }
-  }
-
-  Future<void> _showSessionSummary() {
-    final counts = _liveCounts;
-    return showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Session Closed'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${_liveRecords.length} student(s) checked in.'),
-            const SizedBox(height: 12),
-            _summaryRow('Present', counts['Present']!, AppColors.success),
-            _summaryRow('Late', counts['Late']!, AppColors.lateStatus),
-            _summaryRow('Absent', counts['Absent']!, AppColors.error),
-            _summaryRow('Excused', counts['Excused']!, AppColors.blue),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Done'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _summaryRow(String label, int count, Color color) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-          const SizedBox(width: 8),
-          Expanded(child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary))),
-          Text('$count', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-        ],
-      ),
-    );
   }
 
   Widget _buildStepper() {
