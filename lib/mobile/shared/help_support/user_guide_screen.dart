@@ -131,7 +131,7 @@ List<_Topic> _traineeGuide(bool isRotc) => [
       const _Topic(
         Icons.person_outline,
         HelpEntry('Update your profile', [
-          'Open Menu → Personal Information.',
+          'Open Menu → My Profile.',
           'Tap Change Photo to update your picture.',
           'Scroll down and tap the pencil to edit your contact, address and emergency contact.',
         ], numbered: true),

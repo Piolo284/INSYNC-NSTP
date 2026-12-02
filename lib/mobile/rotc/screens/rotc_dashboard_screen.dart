@@ -10,6 +10,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/async_view.dart';
 import '../../../core/widgets/attendance_standing.dart';
+import '../../../core/widgets/due_date_alert.dart';
 import '../../../core/widgets/notifications_sheet.dart';
 import '../../../core/widgets/profile_header.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -182,6 +183,10 @@ class _RotcDashboardScreenState extends State<RotcDashboardScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       AttendanceWarningBanner(standing: _standing),
+                      DueDateWarningBanner(
+                        tasks: _toDo,
+                        onTap: _openActivities,
+                      ),
                       _buildOverviewSection(),
                       const SizedBox(height: 20),
                       _buildToDoSection(),
@@ -489,6 +494,13 @@ class _RotcDashboardScreenState extends State<RotcDashboardScreen> {
     );
   }
 
+  void _openActivities() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const RotcActivitiesModulesScreen()),
+    ).then((_) => _load());
+  }
+
   Widget _buildToDoSection() {
     final items = _toDo.take(3).toList();
 
@@ -536,9 +548,20 @@ class _RotcDashboardScreenState extends State<RotcDashboardScreen> {
 
   Widget _buildToDoItem(Map<String, dynamic> task) {
     final status = Fmt.str(task['status'], 'To Do');
+    final urgency = dueUrgencyOf(task);
+    final urgent = isDueUrgent(urgency);
+    final dueColor = dueColorOf(urgency);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    // Overdue / due-soon items get a tinted background and a colored edge so
+    // the trainee notices them first.
+    return Container(
+      decoration: urgent
+          ? BoxDecoration(
+              color: dueColor.withValues(alpha: 0.06),
+              border: Border(left: BorderSide(color: dueColor, width: 4)),
+            )
+          : null,
+      padding: EdgeInsets.fromLTRB(urgent ? 12 : 16, 14, 16, 14),
       child: Row(
         children: [
           Container(
@@ -571,14 +594,19 @@ class _RotcDashboardScreenState extends State<RotcDashboardScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Due: ${Fmt.date(task['deadline'], fallback: 'No deadline')}',
+                  'Due: ${Fmt.dateTime(task['deadline'], fallback: 'No deadline')}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.textSecondary,
+                    color: dueColor,
+                    fontWeight: urgent ? FontWeight.w600 : FontWeight.normal,
                   ),
                 ),
+                if (urgent) ...[
+                  const SizedBox(height: 5),
+                  DueDateChip(task),
+                ],
               ],
             ),
           ),

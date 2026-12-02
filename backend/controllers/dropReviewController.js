@@ -38,7 +38,7 @@ async function loadPendingTrainee(req) {
 }
 
 const absentCountOf = (trainee) =>
-  Attendance.countDocuments({ studentId: trainee._id, program: trainee.program, status: 'Absent' });
+  Attendance.countDocuments({ studentId: trainee._id, program: trainee.program, status: 'Absent', finalized: { $ne: false } });
 
 /** POST /api/drop-reviews/:userId/confirm — the officer confirms the drop. */
 exports.confirm = asyncHandler(async (req, res) => {

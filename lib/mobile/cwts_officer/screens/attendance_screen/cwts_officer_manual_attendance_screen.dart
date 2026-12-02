@@ -157,9 +157,9 @@ class _CwtsOfficerManualAttendanceScreenState
     final summary = count <= 3 ? names : '$names, and ${count - 3} more';
     final confirmed = await showConfirmDialog(
       context,
-      title: _isCheckOut ? 'Mark Check-Out?' : 'Mark Attendance?',
+      title: _isCheckOut ? 'Mark Time-Out?' : 'Mark Attendance?',
       message: _isCheckOut
-          ? 'Check out $summary for ${Fmt.dateWithDay(_selectedDate)}?'
+          ? 'Time out $summary for ${Fmt.dateWithDay(_selectedDate)}?'
           : 'Mark $summary as $_selectedStatus for ${Fmt.dateWithDay(_selectedDate)}?',
       confirmLabel: 'Confirm',
       danger: false,
@@ -185,7 +185,7 @@ class _CwtsOfficerManualAttendanceScreenState
       if (failed > 0) {
         AppSnack.info(
           context,
-          '$failed student(s) skipped — they have not checked in yet.',
+          '$failed student(s) skipped — they have not timed in yet.',
         );
       }
       _showSuccess(result['count'] ?? 0);
@@ -218,7 +218,7 @@ class _CwtsOfficerManualAttendanceScreenState
               ),
               const SizedBox(height: 20),
               Text(
-                _isCheckOut ? 'Check-Out Recorded!' : 'Attendance Recorded!',
+                _isCheckOut ? 'Time-Out Recorded!' : 'Attendance Recorded!',
                 style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -228,7 +228,7 @@ class _CwtsOfficerManualAttendanceScreenState
               const SizedBox(height: 8),
               Text(
                 _isCheckOut
-                    ? '$count student(s) have been checked out manually'
+                    ? '$count student(s) have been timed out manually'
                     : '$count student(s) have been marked\nas $_selectedStatus manually',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
@@ -377,14 +377,14 @@ class _CwtsOfficerManualAttendanceScreenState
                     children: [
                       Expanded(
                         child: _buildCheckTypeChip(
-                          label: 'Check In',
+                          label: 'Time In',
                           value: 'IN',
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: _buildCheckTypeChip(
-                          label: 'Check Out',
+                          label: 'Time Out',
                           value: 'OUT',
                         ),
                       ),
@@ -393,8 +393,8 @@ class _CwtsOfficerManualAttendanceScreenState
                   if (_isCheckOut) ...[
                     const SizedBox(height: 8),
                     const Text(
-                      'Only students already checked in for this date will be '
-                      'checked out — the rest are skipped.',
+                      'Only students already timed in for this date will be '
+                      'timed out — the rest are skipped.',
                       style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
                     ),
                   ],
@@ -664,7 +664,7 @@ class _CwtsOfficerManualAttendanceScreenState
                         ),
                       )
                     : Text(
-                        _isCheckOut ? 'Mark Check-Out' : 'Add Manually',
+                        _isCheckOut ? 'Mark Time-Out' : 'Add Manually',
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w600),
                       ),

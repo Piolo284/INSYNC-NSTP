@@ -56,11 +56,17 @@ const average = (lines) =>
  * and after recording/updating attendance, so grades always match the source data.
  */
 async function recalculateGrade(userId, program, gradedBy = null) {
+  const ProfileModel = program === 'ROTC' ? Cadet : Student;
+  const profile = await ProfileModel.findOne({ userId }).select('exemptionStatus');
+  if (profile?.exemptionStatus === 'Approved') {
+    return recordExemptCompletion(userId, program, gradedBy);
+  }
+
   const [submissions, attendance] = await Promise.all([
     Submission.find({ studentId: userId, status: 'Graded' })
       .populate('moduleId', 'title')
       .populate('activityId', 'title'),
-    Attendance.find({ studentId: userId, program }),
+    Attendance.find({ studentId: userId, program, finalized: { $ne: false } }),
   ]);
 
   const moduleScores = submissions
@@ -112,6 +118,7 @@ async function recalculateGrade(userId, program, gradedBy = null) {
       totalScore,
       finalGrade,
       remarks: remarksFor(finalGrade, hasAnyData),
+      exempted: false,
       ...(gradedBy ? { gradedBy } : {}),
       computedAt: new Date(),
     },
@@ -121,6 +128,46 @@ async function recalculateGrade(userId, program, gradedBy = null) {
   const flaggedNow = await flagForDropReviewIfOverAbsenceLimit(userId, program, summary.absent);
   await syncRestrictionState(userId, summary.absent, flaggedNow);
 
+  return grade;
+}
+
+/**
+ * SK Chairperson whose requirements the program admin verified (see
+ * utils/exemption.js): NSTP is already completed — attendance counts as
+ * complete (100), the grade is Passed, and any attendance restriction or
+ * pending drop review is lifted.
+ */
+async function recordExemptCompletion(userId, program, gradedBy) {
+  const attendance = await Attendance.find({ studentId: userId, program, finalized: { $ne: false } });
+  const summary = {
+    present: attendance.filter((a) => a.status === 'Present').length,
+    late: attendance.filter((a) => a.status === 'Late').length,
+    absent: attendance.filter((a) => a.status === 'Absent').length,
+    excused: attendance.filter((a) => a.status === 'Excused').length,
+    total: attendance.length,
+  };
+
+  const grade = await Grade.findOneAndUpdate(
+    { studentId: userId, program },
+    {
+      studentId: userId,
+      program,
+      attendanceScore: 100,
+      attendanceSummary: summary,
+      totalScore: 100,
+      finalGrade: 100,
+      remarks: 'Passed',
+      exempted: true,
+      ...(gradedBy ? { gradedBy } : {}),
+      computedAt: new Date(),
+    },
+    { new: true, upsert: true, setDefaultsOnInsert: true }
+  );
+
+  await User.updateOne(
+    { _id: userId, status: { $ne: 'Dropped' } },
+    { $set: { attendanceRestricted: false, dropPendingSince: null } }
+  );
   return grade;
 }
 

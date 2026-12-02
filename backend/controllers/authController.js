@@ -12,7 +12,13 @@ const { assertStrongPassword } = require('../utils/passwordStrength');
 const { resolveBrigadeForCourse, applyBrigadeFields } = require('../utils/brigadeAssignment');
 const { assertMasterlistMatch } = require('../utils/masterlistMatch');
 const { sendVerificationCode } = require('../utils/mailer');
-const { PROGRAMS, SPECIAL_CATEGORIES, CAMPUSES, ROTC_RESTRICTED_CAMPUSES } = require('../config/constants');
+const {
+  PROGRAMS,
+  SPECIAL_CATEGORIES,
+  CAMPUSES,
+  ROTC_RESTRICTED_CAMPUSES,
+  COMPLETION_EXEMPT_REQUIREMENTS,
+} = require('../config/constants');
 
 const { sixDigit, codeSentMessage, checkCode } = require('../utils/verificationCode');
 const TWO_FACTOR_CODE_TTL_MINUTES = 10;
@@ -290,6 +296,9 @@ exports.register = asyncHandler(async (req, res) => {
       campus: effectiveCampus,
       contactNumber,
       specialCategory,
+      // SK Chairperson: waits for the program admin to verify the
+      // uploaded requirement (see utils/exemption.js).
+      exemptionStatus: COMPLETION_EXEMPT_REQUIREMENTS[specialCategory] ? 'Pending' : 'None',
       status: 'Active',
     },
     resolved,

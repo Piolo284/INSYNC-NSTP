@@ -39,6 +39,9 @@ const gradeSchema = new mongoose.Schema(
       enum: ['Passed', 'Failed', 'Incomplete'],
       default: 'Incomplete',
     },
+    // True when the trainee completed NSTP through the SK Chairperson
+    // policy (requirements verified by the program admin) — see utils/exemption.js.
+    exempted: { type: Boolean, default: false },
     gradedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     computedAt: { type: Date, default: Date.now },
   },

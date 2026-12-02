@@ -206,7 +206,7 @@ exports.dashboard = asyncHandler(async (req, res) => {
 
   const [attendance, announcements, modules, submissions, upcoming, grade] =
     await Promise.all([
-      Attendance.find({ studentId: userId, program }).sort({ date: -1 }),
+      Attendance.find({ studentId: userId, program, finalized: { $ne: false } }).sort({ date: -1 }),
       Announcement.find({
         status: 'Published',
         program: { $in: [program, 'All'] },
@@ -276,7 +276,8 @@ exports.attendance = asyncHandler(async (req, res) => {
     assertBrigadeAccess(req.user, cadet.brigadeId);
   }
 
-  const filter = { studentId: userId };
+  // Only days the officer has finalized.
+  const filter = { studentId: userId, finalized: { $ne: false } };
   if (req.query.status && req.query.status !== 'All') filter.status = req.query.status;
 
   const records = await Attendance.find(filter)

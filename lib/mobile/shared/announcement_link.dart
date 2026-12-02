@@ -6,11 +6,13 @@ import '../cwts/screens/cwts_attendance_screen.dart';
 import '../cwts/screens/cwts_module_detail_screen.dart';
 import '../rotc/screens/rotc_attendance_screen.dart';
 import '../cwts_officer/screens/activities_screen/cwts_officer_activity_detail_screen.dart';
+import '../cwts_officer/screens/attendance_screen/cwts_officer_attendance_list_screen.dart';
 import '../cwts_officer/screens/attendance_screen/cwts_officer_attendance_screen.dart';
 import '../cwts_officer/screens/submission_screen/cwts_officer_assignment_detail_screen.dart';
 import '../../core/services/services.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/async_view.dart';
+import '../../core/widgets/private_comments.dart';
 
 /// Announcement deep links. The backend stamps `linkType`/`linkId` on an
 /// announcement (and on its notification's `data`) when it is about a
@@ -91,12 +93,58 @@ Future<void> openAnnouncement(
   );
 }
 
+/// Whether tapping a notification with this `data` opens a page.
+bool notificationHasTarget(Map<String, dynamic> data) {
+  if (hasAnnouncementLink(data)) return true;
+  if (!_isTrainee && Fmt.str(data['dropReviewUserId']).isNotEmpty) return true;
+  return Fmt.str(data['moduleId']).isNotEmpty ||
+      Fmt.str(data['announcementId']).isNotEmpty;
+}
+
 /// Tapping a notification: follows its link, or opens the announcement it
 /// came from. Returns false when there was nothing to open.
 Future<bool> openNotificationTarget(
   BuildContext context,
   Map<String, dynamic> data,
 ) async {
+  // Officer-only targets.
+  if (!_isTrainee) {
+    // "Drop review needed" → the At-Risk list, where Drop Out / Keep
+    // Enrolled are confirmed.
+    if (Fmt.str(data['dropReviewUserId']).isNotEmpty) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const CwtsOfficerAttendanceListScreen(category: 'At-Risk Students'),
+        ),
+      );
+      return true;
+    }
+    // "Private comment: <module>" from a trainee → that trainee's thread.
+    final moduleId = Fmt.str(data['moduleId']);
+    final studentId = Fmt.str(data['studentId']);
+    if (moduleId.isNotEmpty && studentId.isNotEmpty) {
+      final module = await _fetch(
+        context,
+        () => ModuleService.instance.get(moduleId),
+        missing: 'This module or quiz has been removed.',
+      );
+      if (module == null || !context.mounted) return true;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PrivateCommentsScreen(
+            moduleId: moduleId,
+            studentId: studentId,
+            studentName: Fmt.str(data['studentName'], 'Trainee'),
+            moduleTitle: Fmt.str(module['title'], 'Assignment'),
+          ),
+        ),
+      );
+      return true;
+    }
+  }
+
   if (hasAnnouncementLink(data)) {
     await openAnnouncementLink(
       context,

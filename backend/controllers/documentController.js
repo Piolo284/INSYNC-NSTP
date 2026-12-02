@@ -7,6 +7,9 @@ const { destroy } = require('../middleware/upload');
 const { assertSelfOrStaff } = require('../middleware/auth');
 const { scopeFilterToBrigade } = require('../utils/brigadeScope');
 const { DOCUMENT_TYPE_RULES, DOCUMENT_TYPE_DEFAULT_RULE } = require('../config/constants');
+const { syncExemption, exemptionRequirementInfo, exemptionByUserId, requiredTitlesFor } = require('../utils/exemption');
+
+const PROGRAM_ADMIN_FOR = { CWTS: 'admin_cwts', ROTC: 'admin_rotc' };
 
 const IMAGE_EXTENSIONS = /\.(png|jpe?g)$/i;
 const PDF_EXTENSION = /\.pdf$/i;
@@ -88,14 +91,22 @@ exports.listForReview = asyncHandler(async (req, res) => {
     .populate('reviewedBy', 'name role')
     .sort({ createdAt: -1 });
 
+  const exemptions = await exemptionByUserId([...new Set(docs.map((d) => String(d.ownerId)))]);
+
   const data = docs.map((d) => {
     const trainee = traineeById.get(String(d.ownerId));
+    const exemption = exemptions.get(String(d.ownerId)) || { specialCategory: 'None', exemptionStatus: 'None' };
     return {
       ...d.toObject(),
       ownerName: trainee?.fullName || '',
       ownerIdNumber: trainee?.studentId || trainee?.cadetId || '',
       ownerProgram: trainee?.program || '',
       ownerProfileImage: trainee?.profileImage || '',
+      ownerSpecialCategory: exemption.specialCategory,
+      ownerExemptionStatus: exemption.exemptionStatus,
+      // SK Chairperson completion requirement — only the program admin
+      // can verify it (see review below).
+      isCompletionRequirement: requiredTitlesFor(exemption.specialCategory).includes(d.title),
     };
   });
 
@@ -128,6 +139,10 @@ exports.upload = asyncHandler(async (req, res) => {
     { new: true, upsert: true, setDefaultsOnInsert: true }
   );
 
+  // A (re)submitted SK Chairperson requirement goes back to Pending
+  // until the program admin verifies it.
+  if (req.file) await syncExemption(req.user._id);
+
   res.status(201).json({ success: true, data: doc });
 });
 
@@ -141,6 +156,16 @@ exports.review = asyncHandler(async (req, res) => {
   const doc = await DocumentModel.findById(req.params.id);
   if (!doc) throw ApiError.notFound('Document not found.');
 
+  // SK Chairperson completion requirements decide whether the trainee
+  // has completed NSTP, so only that trainee's own program admin verifies
+  // them — not an officer, and not the other program's admin.
+  const requirement = await exemptionRequirementInfo(doc);
+  if (requirement.isRequirement && req.user.role !== PROGRAM_ADMIN_FOR[requirement.program]) {
+    throw ApiError.forbidden(
+      `Only the ${requirement.program} Admin can verify ${requirement.category} requirements.`
+    );
+  }
+
   if (req.body.status !== undefined) {
     doc.status = req.body.status;
     doc.reviewedBy = req.user._id;
@@ -148,7 +173,9 @@ exports.review = asyncHandler(async (req, res) => {
   }
   await doc.save();
 
-  res.json({ success: true, data: doc });
+  const exemptionStatus = requirement.isRequirement ? await syncExemption(doc.ownerId) : undefined;
+
+  res.json({ success: true, data: doc, exemptionStatus });
 });
 
 /** DELETE /api/documents/:id */
@@ -158,6 +185,7 @@ exports.remove = asyncHandler(async (req, res) => {
 
   assertSelfOrStaff(req, doc.ownerId);
   await doc.deleteOne();
+  await syncExemption(doc.ownerId);
 
   res.json({ success: true, message: 'Document deleted.' });
 });

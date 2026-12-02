@@ -4,6 +4,7 @@ import '../../../core/services/services.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/async_view.dart';
+import '../../shared/announcement_link.dart';
 
 /// Full notification center for the CWTS officer — the mobile analogue of
 /// the web admin's notification bell dropdown, but a dedicated screen since
@@ -64,17 +65,33 @@ class _CwtsOfficerNotificationsScreenState
     }
   }
 
-  Future<void> _markRead(Map<String, dynamic> item) async {
-    if (item['isRead'] == true) return;
-    try {
-      await NotificationService.instance.markRead(Fmt.str(item['_id']));
-      if (!mounted) return;
-      setState(() {
-        item['isRead'] = true;
-      });
-    } catch (error) {
-      if (mounted) AppSnack.error(context, describeError(error));
+  Map<String, dynamic> _dataOf(Map<String, dynamic> item) {
+    final data = Map<String, dynamic>.from((item['data'] as Map?) ?? const {});
+    // Private-comment notifications read "<student name>: <comment>".
+    if (Fmt.str(data['studentId']).isNotEmpty && Fmt.str(data['studentName']).isEmpty) {
+      final message = Fmt.str(item['message']);
+      final colon = message.indexOf(':');
+      if (colon > 0) data['studentName'] = message.substring(0, colon).trim();
     }
+    return data;
+  }
+
+  /// Marks the notification read, then opens the page it points to
+  /// (announcement, module, activity, attendance, drop review, comment).
+  Future<void> _onTap(Map<String, dynamic> item) async {
+    if (item['isRead'] != true) {
+      try {
+        await NotificationService.instance.markRead(Fmt.str(item['_id']));
+        if (mounted) setState(() => item['isRead'] = true);
+      } catch (error) {
+        if (mounted) AppSnack.error(context, describeError(error));
+      }
+    }
+    if (!mounted) return;
+    final data = _dataOf(item);
+    if (!notificationHasTarget(data)) return;
+    await openNotificationTarget(context, data);
+    if (mounted) _load();
   }
 
   bool get _hasUnread => _items.any((item) => item['isRead'] != true);
@@ -134,8 +151,9 @@ class _CwtsOfficerNotificationsScreenState
 
   Widget _buildTile(Map<String, dynamic> item) {
     final isRead = item['isRead'] == true;
+    final opens = notificationHasTarget(_dataOf(item));
     return AppCard(
-      onTap: () => _markRead(item),
+      onTap: () => _onTap(item),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -178,13 +196,22 @@ class _CwtsOfficerNotificationsScreenState
               ],
             ),
           ),
-          if (!isRead)
-            Container(
-              margin: const EdgeInsets.only(top: 4, left: 6),
-              width: 8,
-              height: 8,
-              decoration: const BoxDecoration(color: AppColors.primaryMaroon, shape: BoxShape.circle),
-            ),
+          Column(
+            children: [
+              if (!isRead)
+                Container(
+                  margin: const EdgeInsets.only(top: 4, left: 6),
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(color: AppColors.primaryMaroon, shape: BoxShape.circle),
+                ),
+              if (opens)
+                const Padding(
+                  padding: EdgeInsets.only(top: 10, left: 6),
+                  child: Icon(Icons.chevron_right, size: 20, color: AppColors.textSecondary),
+                ),
+            ],
+          ),
         ],
       ),
     );

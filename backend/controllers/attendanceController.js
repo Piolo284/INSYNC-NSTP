@@ -46,6 +46,7 @@ const Brigade = require('../models/Brigade');
 const Student = require('../models/Student');
 const Cadet = require('../models/Cadet');
 const { markMissingAbsent } = require('../utils/attendanceSweep');
+const { FINAL, finalizeAttendance } = require('../utils/attendanceFinalize');
 
 const { sixDigit, codeSentMessage, checkCode } = require('../utils/verificationCode');
 
@@ -235,47 +236,37 @@ exports.closeSession = asyncHandler(async (req, res) => {
   }
 
   // Closing an OUT session is the "finalize the day" moment for its paired
-  // IN session: anyone who checked in there but never checked out here is
-  // marked Absent — mirrors a real roll call cutoff, just for the exit gate
-  // instead of the entry one.
+  // IN session: the IN session is closed too (its no-shows become Absent),
+  // then every row from it is finalized — time in + time out = Present/Late,
+  // anything less = Absent — and released to the trainees.
   if (session.checkType === 'OUT') {
-    const missingCheckout = session.pairedSessionId
-      ? await Attendance.find({
-          sessionId: session.pairedSessionId,
-          checkOutAt: null,
-          status: { $in: ['Present', 'Late'] },
-        })
-      : [];
-
-    if (missingCheckout.length) {
-      await Attendance.updateMany(
-        { _id: { $in: missingCheckout.map((r) => r._id) } },
-        {
-          $set: {
-            status: 'Absent',
-            remarks: 'Checked in but did not check out.',
-            recordedBy: req.user._id,
-          },
-        }
-      );
-
-      await Promise.all([
-        ...missingCheckout.map((r) =>
-          notifyUser(r.studentId, {
-            title: 'Attendance recorded',
-            message: `You were marked Absent for ${r.title || 'the session'} — you checked in but did not check out.`,
-            type: 'attendance',
-            data: { attendanceId: r._id },
-          })
-        ),
-        ...missingCheckout.map((r) => recalculateGrade(r.studentId, r.program)),
-      ]);
+    let markedAbsentCount = 0;
+    const inSession = session.pairedSessionId
+      ? await AttendanceSession.findById(session.pairedSessionId)
+      : null;
+    if (inSession && inSession.status === 'Active') {
+      markedAbsentCount += await markMissingAbsent(inSession, {
+        recordedBy: req.user._id,
+        remarks: 'No time-in before attendance was finalized.',
+      });
+      inSession.status = 'Closed';
+      if (!inSession.absentSweptAt) inSession.absentSweptAt = new Date();
+      await inSession.save();
     }
+
+    const result = inSession
+      ? await finalizeAttendance({ sessionId: inSession._id }, { recordedBy: req.user._id })
+      : { finalizedCount: 0, markedAbsentCount: 0 };
 
     session.status = 'Closed';
     await session.save();
 
-    return res.json({ success: true, data: session, markedAbsentCount: missingCheckout.length });
+    return res.json({
+      success: true,
+      data: session,
+      markedAbsentCount: markedAbsentCount + result.markedAbsentCount,
+      finalizedCount: result.finalizedCount,
+    });
   }
 
   // Anyone in this session's roster without a successful scan is marked
@@ -366,6 +357,12 @@ exports.scan = asyncHandler(async (req, res) => {
     if (!checkInRecord.verified) {
       throw ApiError.badRequest('Please verify your check-in first.');
     }
+    if (checkInRecord.finalized !== false) {
+      throw ApiError.conflict('Your attendance for today has already been finalized.');
+    }
+    if (checkInRecord.status === 'Absent') {
+      throw ApiError.badRequest('You have no time-in for today, so your attendance will be Absent.');
+    }
     if (checkInRecord.checkOutAt) {
       throw ApiError.conflict('You have already checked out.');
     }
@@ -392,7 +389,7 @@ exports.scan = asyncHandler(async (req, res) => {
       data: {
         attendanceId: checkInRecord._id,
         sessionId: session.pairedSessionId,
-        status: checkInRecord.status,
+        status: 'Pending',
         time: checkInRecord.time,
         emailSent: outMail.delivered,
         expiresAt: outExpiresAt,
@@ -400,10 +397,30 @@ exports.scan = asyncHandler(async (req, res) => {
     });
   }
 
+  // One attendance per trainee per day. A pending automatic Absent from an
+  // earlier session today gives way to this scan (the trainee showed up);
+  // anything else already on record for today blocks it.
+  const otherToday = await Attendance.find({
+    studentId: req.user._id,
+    program: session.program,
+    date: { $gte: startOfDay(session.date), $lte: endOfDay(session.date) },
+    sessionId: { $ne: session._id },
+  });
+  const blocking = otherToday.filter((r) => !(r.autoAbsent && r.finalized === false));
+  if (blocking.length) {
+    throw ApiError.conflict('You already have an attendance record for today. Only one attendance per day is allowed.');
+  }
+  if (otherToday.length) {
+    await Attendance.deleteMany({ _id: { $in: otherToday.map((r) => r._id) } });
+  }
+
   const existing = await Attendance.findOne({
     sessionId: session._id,
     studentId: req.user._id,
   });
+  if (existing && existing.finalized !== false) {
+    throw ApiError.conflict('Your attendance for today has already been finalized.');
+  }
   // An Absent the system wrote on its own at the scheduled end time doesn't
   // block a scan while the officer still leaves the session open — the
   // trainee arrived after all, so the normal late policy below applies.
@@ -437,6 +454,7 @@ exports.scan = asyncHandler(async (req, res) => {
         verified: false,
         verificationAttempts: 0,
         autoAbsent: false,
+        finalized: false,
         remarks: '',
       },
       { new: true, upsert: true, setDefaultsOnInsert: true }
@@ -463,7 +481,7 @@ exports.scan = asyncHandler(async (req, res) => {
     data: {
       attendanceId: record._id,
       sessionId: session._id,
-      status: record.status,
+      status: 'Pending',
       time: record.time,
       emailSent: mail.delivered,
       expiresAt,
@@ -523,24 +541,15 @@ exports.verify = asyncHandler(async (req, res) => {
   }
   await record.save();
 
-  await Promise.all([
-    notifyUser(req.user._id, {
-      title: 'Attendance recorded',
-      message: isCheckOut
-        ? `You checked out for ${record.title || 'the session'}.`
-        : `You were marked ${record.status} for ${record.title || 'the session'}.`,
-      type: 'attendance',
-      data: { attendanceId: record._id },
-    }),
-    recalculateGrade(req.user._id, record.program),
-  ]);
-
+  // Nothing is released yet: the trainee receives their one attendance for
+  // the day (and grades update) when the officer finalizes the day.
+  const when = isCheckOut ? record.checkOutTime : record.time;
   res.json({
     success: true,
     message: isCheckOut
-      ? `Checked out at ${record.checkOutTime}.`
-      : `Attendance recorded. You were marked ${record.status}.`,
-    data: isCheckOut ? { ...record.toObject(), time: record.checkOutTime } : record,
+      ? `Time out recorded at ${when}. Your attendance for today will be posted once your officer finalizes it.`
+      : `Time in recorded at ${when}. Remember to time out — your attendance for today will be posted once your officer finalizes it.`,
+    data: { ...record.toObject(), time: when, status: 'Pending' },
   });
 });
 
@@ -573,6 +582,7 @@ exports.list = asyncHandler(async (req, res) => {
   // Trainees may only ever see their own rows.
   if (TRAINEE_ROLES.includes(req.user.role)) {
     filter.studentId = req.user._id;
+    Object.assign(filter, FINAL);
   }
 
   let records = await Attendance.find(filter)
@@ -695,13 +705,13 @@ exports.create = asyncHandler(async (req, res) => {
   const failed = [];
 
   for (const user of users) {
-    const dedupe = session
-      ? { sessionId: session._id, studentId: user._id }
-      : {
-          studentId: user._id,
-          date: { $gte: startOfDay(date), $lte: endOfDay(date) },
-          title: req.body.title || session?.title || `${program} Attendance`,
-        };
+    // One attendance per trainee per day, whichever session it came from.
+    const day = session ? session.date : date;
+    const dedupe = {
+      studentId: user._id,
+      program,
+      date: { $gte: startOfDay(day), $lte: endOfDay(day) },
+    };
 
     if (checkType === 'OUT') {
       const existing = await Attendance.findOne(dedupe);
@@ -720,13 +730,6 @@ exports.create = asyncHandler(async (req, res) => {
       if (req.body.remarks) existing.remarks = req.body.remarks;
       await existing.save();
       results.push(existing);
-
-      await notifyUser(user._id, {
-        title: 'Attendance updated',
-        message: `You checked out for ${existing.title}.`,
-        type: 'attendance',
-        data: { attendanceId: existing._id },
-      });
       continue;
     }
 
@@ -737,10 +740,21 @@ exports.create = asyncHandler(async (req, res) => {
       existing.remarks = req.body.remarks ?? existing.remarks;
       existing.attendanceMethod = 'Manual';
       existing.verified = true;
+      existing.autoAbsent = false;
       existing.recordedBy = req.user._id;
       await existing.save();
       skipped.push({ studentId: user._id, action: 'updated' });
       results.push(existing);
+      // A correction to a day that's already final reaches the trainee now;
+      // otherwise they get it when the day is finalized.
+      if (existing.finalized !== false) {
+        await notifyUser(user._id, {
+          title: 'Attendance updated',
+          message: `Your attendance for ${existing.title} was changed to ${status}.`,
+          type: 'attendance',
+          data: { attendanceId: existing._id, linkType: 'Attendance' },
+        });
+      }
       continue;
     }
 
@@ -757,16 +771,10 @@ exports.create = asyncHandler(async (req, res) => {
       attendanceMethod: 'Manual',
       verified: true,
       remarks: req.body.remarks || '',
+      finalized: false,
       recordedBy: req.user._id,
     });
     results.push(record);
-
-    await notifyUser(user._id, {
-      title: 'Attendance updated',
-      message: `You were marked ${status} for ${record.title}.`,
-      type: 'attendance',
-      data: { attendanceId: record._id },
-    });
   }
 
   await Promise.all(users.map((u) => recalculateGrade(u._id, program)));
@@ -786,10 +794,10 @@ exports.create = asyncHandler(async (req, res) => {
 
 /**
  * POST /api/attendance/finalize
- * "Finalize the day" for manual/ad hoc attendance that has no
- * AttendanceSession to close (the QR equivalent is closing an OUT session —
- * see closeSession). Marks Absent anyone in the given day/title/brigade
- * scope who checked in but never checked out.
+ * The officer's "Finalize Attendance" for a day. Closes that day's QR
+ * sessions in the officer's scope (no-shows become Absent), then turns every
+ * pending row into the day's one final attendance — time in + time out =
+ * Present/Late, anything less = Absent — and releases it to the trainees.
  */
 exports.finalizeDay = asyncHandler(async (req, res) => {
   requireFields(req.body, ['date']);
@@ -801,54 +809,49 @@ exports.finalizeDay = asyncHandler(async (req, res) => {
 
   const program = req.user.role === 'super_admin' ? req.body.program || 'CWTS' : req.user.program;
   const isOfficerSpecial = req.user.role === 'officer' && (await isSpecialClassManager(req.user, program));
+  const dayRange = { $gte: startOfDay(date), $lte: endOfDay(date) };
 
-  const filter = {
-    program,
-    date: { $gte: startOfDay(date), $lte: endOfDay(date) },
-    checkOutAt: null,
-    status: { $in: ['Present', 'Late'] },
-  };
-  if (req.body.title) filter.title = req.body.title;
-
+  // That day's still-open sessions in this officer's scope.
+  const sessionFilter = { program, date: dayRange, status: 'Active' };
   if (isOfficerSpecial) {
-    filter.studentId = { $in: await specialClassTraineeIds(program) };
+    sessionFilter.isSpecialClass = true;
   } else {
-    scopeFilterToBrigade(filter, req.user, req.body.brigadeId);
+    scopeFilterToBrigade(sessionFilter, req.user, req.body.brigadeId);
+    sessionFilter.isSpecialClass = { $ne: true };
+  }
+  const openSessions = await AttendanceSession.find(sessionFilter);
+  let markedAbsentCount = 0;
+  for (const open of openSessions) {
+    if (open.checkType !== 'OUT') {
+      markedAbsentCount += await markMissingAbsent(open, {
+        recordedBy: req.user._id,
+        remarks: 'No time-in before attendance was finalized.',
+      });
+      if (!open.absentSweptAt) open.absentSweptAt = new Date();
+    }
+    open.status = 'Closed';
+    await open.save();
   }
 
-  const missingCheckout = await Attendance.find(filter);
-
-  if (missingCheckout.length) {
-    await Attendance.updateMany(
-      { _id: { $in: missingCheckout.map((r) => r._id) } },
-      {
-        $set: {
-          status: 'Absent',
-          remarks: 'Checked in but did not check out.',
-          recordedBy: req.user._id,
-        },
-      }
-    );
-
-    await Promise.all([
-      ...missingCheckout.map((r) =>
-        notifyUser(r.studentId, {
-          title: 'Attendance recorded',
-          message: `You were marked Absent for ${r.title || 'the session'} — you checked in but did not check out.`,
-          type: 'attendance',
-          data: { attendanceId: r._id },
-        })
-      ),
-      ...missingCheckout.map((r) => recalculateGrade(r.studentId, r.program)),
-    ]);
+  const scope = { program, date: dayRange };
+  if (req.body.title) scope.title = req.body.title;
+  if (isOfficerSpecial) {
+    scope.studentId = { $in: await specialClassTraineeIds(program) };
+  } else {
+    scopeFilterToBrigade(scope, req.user, req.body.brigadeId);
   }
+
+  const result = await finalizeAttendance(scope, { recordedBy: req.user._id });
+  markedAbsentCount += result.markedAbsentCount;
 
   res.json({
     success: true,
-    message: missingCheckout.length
-      ? `${missingCheckout.length} student(s) marked Absent for missing check-out.`
-      : 'Everyone who checked in also checked out — nothing to finalize.',
-    markedAbsentCount: missingCheckout.length,
+    message: result.finalizedCount
+      ? `Attendance finalized for ${result.finalizedCount} student(s)` +
+        (markedAbsentCount ? `; ${markedAbsentCount} marked Absent (missing time in or time out).` : '.')
+      : 'Nothing to finalize for this day.',
+    finalizedCount: result.finalizedCount,
+    markedAbsentCount,
   });
 });
 

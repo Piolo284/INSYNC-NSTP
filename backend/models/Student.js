@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { TRAINEE_STATUSES, SPECIAL_CATEGORIES, CAMPUSES } = require('../config/constants');
+const { TRAINEE_STATUSES, SPECIAL_CATEGORIES, CAMPUSES, EXEMPTION_STATUSES } = require('../config/constants');
 
 const studentSchema = new mongoose.Schema(
   {
@@ -31,6 +31,9 @@ const studentSchema = new mongoose.Schema(
     // Collected on the "Additional Information" registration step — drives
     // which requirement documents the trainee is asked to submit.
     specialCategory: { type: String, enum: SPECIAL_CATEGORIES, default: 'None' },
+    // SK Chairperson completion: Approved once the CWTS Admin verifies
+    // the requirement document(s). See utils/exemption.js.
+    exemptionStatus: { type: String, enum: EXEMPTION_STATUSES, default: 'None' },
     status: { type: String, enum: TRAINEE_STATUSES, default: 'Active', index: true },
   },
   { timestamps: true }

@@ -44,7 +44,7 @@ class CwtsDrawer extends StatelessWidget {
                   _SectionLabel('MY ACCOUNT'),
                   _MenuItem(
                     icon: Icons.person_outline,
-                    label: 'Personal Information',
+                    label: 'My Profile',
                     onTap: () => _navigateTo(context, const CwtsPersonalInfoScreen()),
                   ),
                   _MenuItem(

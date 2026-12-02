@@ -57,7 +57,7 @@ function standingFrom(countedAbsences) {
 }
 
 async function countedAbsencesFor(userId, program) {
-  return Attendance.countDocuments({ studentId: userId, program, status: 'Absent' });
+  return Attendance.countDocuments({ studentId: userId, program, status: 'Absent', finalized: { $ne: false } });
 }
 
 /** Standing for one trainee user document (null for staff roles). */

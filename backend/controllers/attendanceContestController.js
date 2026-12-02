@@ -23,6 +23,9 @@ exports.create = asyncHandler(async (req, res) => {
   if (String(record.studentId) !== String(req.user._id)) {
     throw ApiError.forbidden('You can only contest your own attendance record.');
   }
+  if (record.finalized === false) {
+    throw ApiError.badRequest('This attendance has not been finalized by your officer yet.');
+  }
   if (record.status !== 'Absent') {
     throw ApiError.badRequest('Only an Absent record can be contested.');
   }

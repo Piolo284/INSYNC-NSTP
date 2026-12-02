@@ -59,6 +59,13 @@ const attendanceSchema = new mongoose.Schema(
     checkOutVerificationExpiresAt: { type: Date, default: null },
     checkOutVerificationAttempts: { type: Number, default: 0, select: false },
     remarks: { type: String, default: '' },
+    // One attendance per trainee per day, released only when the officer
+    // finalizes that day (utils/attendanceFinalize.js). New rows start as
+    // false; the trainee doesn't see the row, isn't notified, and it doesn't
+    // count toward grades / the absence limit until it flips to true.
+    // Rows saved before this existed have no value and are treated as final
+    // (queries use `finalized: { $ne: false }`).
+    finalized: { type: Boolean, default: true, index: true },
     // True for an Absent row the system wrote on its own because the trainee
     // never scanned before the session's end time (utils/attendanceSweep.js).
     // While the officer still leaves that session open, a later scan replaces

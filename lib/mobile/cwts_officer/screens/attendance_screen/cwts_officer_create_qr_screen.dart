@@ -181,7 +181,7 @@ class _CwtsOfficerCreateQrScreenState extends State<CwtsOfficerCreateQrScreen> {
       return;
     }
     if (_checkType == 'OUT' && _pairedSession == null) {
-      AppSnack.error(context, 'Select which check-in session this check-out QR code closes out.');
+      AppSnack.error(context, 'Select which time-in session this time-out QR code closes out.');
       return;
     }
 
@@ -190,8 +190,8 @@ class _CwtsOfficerCreateQrScreenState extends State<CwtsOfficerCreateQrScreen> {
     try {
       final defaultTitle = _checkType == 'OUT'
           ? (Session.instance.isSpecialClassOfficer
-              ? '${Session.instance.program} Inclusive Learning Section Check-Out'
-              : '${Session.instance.brigade} Check-Out')
+              ? '${Session.instance.program} Inclusive Learning Section Time-Out'
+              : '${Session.instance.brigade} Time-Out')
           : (Session.instance.isSpecialClassOfficer
               ? '${Session.instance.program} Inclusive Learning Section Attendance'
               : '${Session.instance.brigade} Attendance');
@@ -530,22 +530,22 @@ class _CwtsOfficerCreateQrScreenState extends State<CwtsOfficerCreateQrScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: _buildCheckTypeChip(label: 'Check In', value: 'IN'),
+                      child: _buildCheckTypeChip(label: 'Time In', value: 'IN'),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: _buildCheckTypeChip(label: 'Check Out', value: 'OUT'),
+                      child: _buildCheckTypeChip(label: 'Time Out', value: 'OUT'),
                     ),
                   ],
                 ),
                 if (_checkType == 'OUT') ...[
                   const SizedBox(height: 12),
-                  _buildLabel('Pair With Check-In Session'),
+                  _buildLabel('Pair With Time-In Session'),
                   const SizedBox(height: 8),
                   _buildPairedSessionPicker(),
                   const SizedBox(height: 4),
                   const Text(
-                    'Trainees who check in here but never scan this check-out '
+                    'Trainees who time in here but never scan this time-out '
                     'QR are marked Absent once you close it.',
                     style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
                   ),
@@ -727,7 +727,7 @@ class _CwtsOfficerCreateQrScreenState extends State<CwtsOfficerCreateQrScreen> {
                 child: AsyncView(
                   state: LoadState.empty,
                   compact: true,
-                  emptyText: 'No check-ins yet.',
+                  emptyText: 'No time-ins yet.',
                   emptyIcon: Icons.qr_code_scanner,
                   child: SizedBox.shrink(),
                 ),
@@ -940,7 +940,7 @@ class _CwtsOfficerCreateQrScreenState extends State<CwtsOfficerCreateQrScreen> {
           borderRadius: BorderRadius.circular(12),
         ),
         child: const Text(
-          'No check-in sessions for this date yet. Create the check-in QR '
+          'No time-in sessions for this date yet. Create the time-in QR '
           'code first.',
           style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
         ),
@@ -951,7 +951,7 @@ class _CwtsOfficerCreateQrScreenState extends State<CwtsOfficerCreateQrScreen> {
       onTap: () async {
         final picked = await showAppBottomSheet<Map<String, dynamic>>(
           context,
-          title: 'Select a check-in session',
+          title: 'Select a time-in session',
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: _availableInSessions.map((s) {
@@ -982,7 +982,7 @@ class _CwtsOfficerCreateQrScreenState extends State<CwtsOfficerCreateQrScreen> {
             Expanded(
               child: Text(
                 _pairedSession == null
-                    ? 'Select a check-in session'
+                    ? 'Select a time-in session'
                     : Fmt.str(_pairedSession?['title'], 'Attendance Session'),
                 style: TextStyle(
                   fontSize: 14,

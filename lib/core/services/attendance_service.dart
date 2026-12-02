@@ -184,10 +184,11 @@ class AttendanceService {
     };
   }
 
-  /// "Finalize the day" for manual/ad hoc attendance with no QR session to
-  /// close — marks Absent anyone in scope who checked in but never checked
-  /// out. Mirrors what closing an OUT session does for the QR flow.
-  Future<int> finalizeDay({
+  /// "Finalize the day": closes the day's QR sessions, turns each trainee's
+  /// time in + time out into their one attendance for the day (both =
+  /// Present/Late, anything less = Absent) and releases it to them.
+  /// Returns the server's summary message.
+  Future<String> finalizeDay({
     required DateTime date,
     String? title,
     String? program,
@@ -197,7 +198,7 @@ class AttendanceService {
       'title': ?title,
       'program': ?program,
     });
-    return (response['markedAbsentCount'] as num?)?.toInt() ?? 0;
+    return (response['message'] ?? 'Attendance finalized.').toString();
   }
 
   Future<Map<String, dynamic>> update(

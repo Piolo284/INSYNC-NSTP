@@ -46,7 +46,7 @@ class RotcDrawer extends StatelessWidget {
                   // cadet's own data from MongoDB.
                   _MenuItem(
                     icon: Icons.person_outline,
-                    label: 'Personal Information',
+                    label: 'My Profile',
                     onTap: () =>
                         _navigateTo(context, const CwtsPersonalInfoScreen()),
                   ),

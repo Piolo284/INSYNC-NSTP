@@ -64,6 +64,36 @@ export function setUnauthorizedHandler(fn) {
   unauthorizedHandler = fn;
 }
 
+// ---------------------------------------------------------------------------
+// Network activity tracker — lets <NetworkStatus /> show a loading bar while
+// any request is in flight and a "slow connection" notice when one is taking
+// long, so a slow internet connection never looks like a frozen page.
+// ---------------------------------------------------------------------------
+let pendingRequests = 0;
+const activityListeners = new Set();
+
+/** Subscribe to the number of in-flight requests. Returns an unsubscribe fn. */
+export function subscribeNetworkActivity(fn) {
+  activityListeners.add(fn);
+  fn(pendingRequests);
+  return () => activityListeners.delete(fn);
+}
+
+function setPending(delta) {
+  pendingRequests = Math.max(0, pendingRequests + delta);
+  activityListeners.forEach((fn) => fn(pendingRequests));
+}
+
+/** Runs `work` while counting it as an in-flight request. */
+async function tracked(work) {
+  setPending(1);
+  try {
+    return await work();
+  } finally {
+    setPending(-1);
+  }
+}
+
 function buildUrl(path, params) {
   let url = `${BASE_URL}${path}`;
   if (params) {
@@ -78,7 +108,11 @@ function buildUrl(path, params) {
   return url;
 }
 
-async function request(path, { method = 'GET', body, params, isMultipart = false } = {}) {
+function request(path, opts) {
+  return tracked(() => sendRequest(path, opts));
+}
+
+async function sendRequest(path, { method = 'GET', body, params, isMultipart = false } = {}) {
   const url = buildUrl(path, params);
   const headers = {};
   const token = getToken();
@@ -132,7 +166,11 @@ export const api = {
 };
 
 /** Triggers a browser download for a binary/CSV endpoint (auth header required). */
-export async function downloadFile(path, params, fallbackName) {
+export function downloadFile(path, params, fallbackName) {
+  return tracked(() => sendDownload(path, params, fallbackName));
+}
+
+async function sendDownload(path, params, fallbackName) {
   const url = buildUrl(path, params);
   const token = getToken();
   const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });

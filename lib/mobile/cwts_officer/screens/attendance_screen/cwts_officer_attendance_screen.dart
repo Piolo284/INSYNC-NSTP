@@ -98,8 +98,12 @@ class _CwtsOfficerAttendanceScreenState
       context,
       title: 'Finalize Attendance?',
       message:
-          'Anyone who checked in on ${Fmt.dateWithDay(_selectedDate)} but never '
-          'checked out will be marked Absent. This cannot be undone.',
+          'This closes the QR codes for ${Fmt.dateWithDay(_selectedDate)} and '
+          'gives each student one attendance for the day:\n\n'
+          '• Time in and time out → Present\n'
+          '• Missing time in or time out → Absent\n\n'
+          'Students receive their attendance only after you finalize. '
+          'This cannot be undone.',
       confirmLabel: 'Finalize',
       danger: true,
     );
@@ -107,17 +111,12 @@ class _CwtsOfficerAttendanceScreenState
 
     setState(() => _isFinalizing = true);
     try {
-      final marked = await AttendanceService.instance.finalizeDay(
+      final message = await AttendanceService.instance.finalizeDay(
         date: _selectedDate,
         program: Session.instance.program,
       );
       if (!mounted) return;
-      AppSnack.success(
-        context,
-        marked == 0
-            ? 'Everyone who checked in also checked out.'
-            : '$marked student(s) marked Absent for missing check-out.',
-      );
+      AppSnack.success(context, message);
       await _load();
     } catch (error) {
       if (!mounted) return;

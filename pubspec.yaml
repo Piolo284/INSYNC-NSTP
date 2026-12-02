@@ -1,7 +1,7 @@
 name: marsu_nstp_portal
 description: "Marinduque State University NSTP Management System"
 publish_to: 'none'
-version: 1.0.3+4
+version: 1.0.4+5
 
 environment:
   sdk: ^3.10.7
@@ -36,6 +36,7 @@ flutter:
     - assets/images/default_profile.png
     - assets/images/cwts_banner.jpg
     - assets/images/rotc_banner.png
+    - assets/images/developers/
     - assets/images/rotc_activities/drill_training.jpg
     - assets/images/rotc_activities/disaster_response.jpg
     - assets/images/rotc_activities/first_aid_training.jpg

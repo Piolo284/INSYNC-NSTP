@@ -56,6 +56,23 @@ const SPECIAL_CATEGORIES = ['None', 'PWD', 'SK Chairperson', 'Medical Condition'
  * deliberately excluded — see utils/specialClass.js. */
 const SPECIAL_CLASS_CATEGORIES = ['PWD', 'Medical Condition'];
 
+/**
+ * Completion policy: an SK Chairperson is considered to have already
+ * completed NSTP (attendance complete, grade Passed) — but only once their
+ * program's admin (admin_cwts / admin_rotc) has verified the listed
+ * requirement document(s) as valid. Until then they follow the normal
+ * program. PWD is deliberately NOT here: a PWD trainee still takes NSTP
+ * (through the Special Class track). The titles match what the registration
+ * "Submit Required Documents" step uploads
+ * (lib/mobile/auth/register/register_draft.dart). See utils/exemption.js.
+ */
+const COMPLETION_EXEMPT_REQUIREMENTS = {
+  'SK Chairperson': ['SK Chairperson Certification'],
+};
+/** None = not an exempt category; Pending = waiting for the admin to verify
+ * the requirement(s); Approved = completed; Rejected = must resubmit. */
+const EXEMPTION_STATUSES = ['None', 'Pending', 'Approved', 'Rejected'];
+
 /** Officer title choices offered when adding/promoting an officer, scoped by
  * program — CWTS's brigade-level lead is titled differently from ROTC's
  * platoon-level lead, but both share the same Attendance Officer title. */
@@ -192,6 +209,8 @@ module.exports = {
   ANNOUNCEMENT_LINK_TYPES,
   SPECIAL_CATEGORIES,
   SPECIAL_CLASS_CATEGORIES,
+  COMPLETION_EXEMPT_REQUIREMENTS,
+  EXEMPTION_STATUSES,
   OFFICER_POSITIONS,
   CAMPUSES,
   ROTC_RESTRICTED_CAMPUSES,

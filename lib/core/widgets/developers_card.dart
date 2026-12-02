@@ -9,11 +9,15 @@ class DeveloperInfo {
   final String? phone;
   final String? email;
 
+  /// Asset path of the developer's photo; falls back to a person icon.
+  final String? photo;
+
   const DeveloperInfo({
     required this.name,
     required this.role,
     this.phone,
     this.email,
+    this.photo,
   });
 }
 
@@ -24,24 +28,28 @@ const List<DeveloperInfo> kDevelopers = [
     role: 'Full Stack Developer',
     phone: '+63 912 345 6789',
     email: 'piolo.privado@marsu.edu.ph',
+    photo: 'assets/images/developers/privado.jpg',
   ),
   DeveloperInfo(
     name: 'Jojo J. Malangis',
     role: 'Frontend Developer',
     phone: '+63 917 987 6543',
     email: 'jojo.malangis@marsu.edu.ph',
+    photo: 'assets/images/developers/malangis.jpg',
   ),
   DeveloperInfo(
     name: 'John Lorenz J. Mira',
     role: 'Lead Backend Developer',
     phone: '+63 905 123 4567',
     email: 'johnlorenz.mira@marsu.edu.ph',
+    photo: 'assets/images/developers/mira.jpg',
   ),
   DeveloperInfo(
     name: 'Niño Emmanuel R. Noche',
     role: 'Tester / Documentation',
     phone: '+63 906 765 4321',
     email: 'nino.noche@marsu.edu.ph',
+    photo: 'assets/images/developers/noche.jpg',
   ),
 ];
 
@@ -135,7 +143,7 @@ class _DeveloperRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       child: Row(
         children: [
-          const _DeveloperAvatar(),
+          _DeveloperAvatar(photo: info.photo),
           const SizedBox(width: 12),
           Expanded(
             flex: 5,
@@ -197,7 +205,15 @@ class _DeveloperRow extends StatelessWidget {
 }
 
 class _DeveloperAvatar extends StatelessWidget {
-  const _DeveloperAvatar();
+  final String? photo;
+
+  const _DeveloperAvatar({this.photo});
+
+  static const _fallback = Icon(
+    Icons.person,
+    color: AppColors.primaryMaroon,
+    size: 32,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -209,10 +225,16 @@ class _DeveloperAvatar extends StatelessWidget {
         color: AppColors.goldLight,
         border: Border.all(color: AppColors.primaryMaroon, width: 2),
       ),
-      child: const Icon(
-        Icons.person,
-        color: AppColors.primaryMaroon,
-        size: 32,
+      child: ClipOval(
+        child: photo == null
+            ? _fallback
+            : Image.asset(
+                photo!,
+                fit: BoxFit.cover,
+                width: 52,
+                height: 52,
+                errorBuilder: (_, _, _) => _fallback,
+              ),
       ),
     );
   }

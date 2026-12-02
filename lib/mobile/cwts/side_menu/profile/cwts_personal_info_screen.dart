@@ -200,7 +200,7 @@ class _CwtsPersonalInfoScreenState extends State<CwtsPersonalInfoScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         title: const Text(
-          'Personal Information',
+          'My Profile',
           style: TextStyle(
             color: AppColors.white,
             fontSize: 18,

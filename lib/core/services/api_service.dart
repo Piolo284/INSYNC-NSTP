@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -39,6 +40,21 @@ class ApiService {
   ApiService._();
 
   static final ApiService instance = ApiService._();
+
+  /// Number of requests currently in flight. The app-wide
+  /// NetworkActivityOverlay listens to this to show a loading bar and a
+  /// "slow internet" notice, so a slow connection never looks frozen.
+  static final ValueNotifier<int> pendingRequests = ValueNotifier<int>(0);
+
+  Future<T> _tracked<T>(Future<T> Function() work) async {
+    pendingRequests.value++;
+    try {
+      return await work();
+    } finally {
+      pendingRequests.value =
+          pendingRequests.value > 0 ? pendingRequests.value - 1 : 0;
+    }
+  }
 
   final http.Client _client = http.Client();
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
@@ -138,6 +154,25 @@ class ApiService {
     String? fileName,
     String fileField = 'file',
     String method = 'POST',
+  }) =>
+      _tracked(() => _upload(
+            path,
+            fields: fields,
+            filePath: filePath,
+            fileBytes: fileBytes,
+            fileName: fileName,
+            fileField: fileField,
+            method: method,
+          ));
+
+  Future<Map<String, dynamic>> _upload(
+    String path, {
+    required Map<String, String> fields,
+    String? filePath,
+    List<int>? fileBytes,
+    String? fileName,
+    required String fileField,
+    required String method,
   }) async {
     try {
       final request = http.MultipartRequest(method, _uri(path))
@@ -171,6 +206,11 @@ class ApiService {
   // ---------------------------------------------------------------
 
   Future<Map<String, dynamic>> _send(
+    Future<http.Response> Function() request,
+  ) =>
+      _tracked(() => _sendNow(request));
+
+  Future<Map<String, dynamic>> _sendNow(
     Future<http.Response> Function() request,
   ) async {
     try {

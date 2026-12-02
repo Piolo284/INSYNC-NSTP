@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/constants/app_theme.dart';
 import 'core/services/services.dart';
+import 'core/widgets/network_activity_overlay.dart';
 import 'core/widgets/notifications_sheet.dart';
 import 'mobile/splash/splash_screen.dart';
 import 'mobile/splash/welcome_screen.dart';
@@ -37,6 +38,9 @@ class MyApp extends StatelessWidget {
       title: 'iNSync',
       theme: buildAppTheme(),
       home: const SplashRouter(),
+      // Loading bar + "slow internet" notice over every screen.
+      builder: (context, child) =>
+          NetworkActivityOverlay(child: child ?? const SizedBox.shrink()),
     );
   }
 }

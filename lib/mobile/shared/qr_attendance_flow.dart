@@ -465,13 +465,11 @@ class _QrAttendanceBodyState extends State<_QrAttendanceBody> {
                   Navigator.pop(dialogContext, value.trim()),
             ),
             const SizedBox(height: 4),
-            Text(
-              'You will be marked: $status',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: StatusStyle.of(status).color,
-              ),
+            // The day's status is only released once the officer finalizes
+            // it (time in + time out = Present; anything less = Absent).
+            const Text(
+              'Your attendance for today is posted after your officer finalizes it.',
+              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
             ),
           ],
         ),
@@ -567,7 +565,7 @@ class _QrAttendanceBodyState extends State<_QrAttendanceBody> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Attendance Recorded!',
+                'Scan Recorded!',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,

@@ -4,8 +4,8 @@ const User = require('../models/User');
 const Student = require('../models/Student');
 const Cadet = require('../models/Cadet');
 const { SPECIAL_CLASS_CATEGORIES } = require('../config/constants');
-const { notifyUser } = require('./notify');
-const { recalculateGrade } = require('./gradeCalculator');
+const { startOfDay, endOfDay } = require('./datetime');
+const { approvedExemptUserIds } = require('./exemption');
 
 /**
  * Everyone expected to attend `session` — the same roster a trainee's scan
@@ -13,6 +13,14 @@ const { recalculateGrade } = require('./gradeCalculator');
  * optional platoon/section subgroup, or the Special Class track).
  */
 async function expectedRoster(session) {
+  // SK Chairperson trainees whose completion was verified have already
+  // finished NSTP — they are never expected at a session again.
+  const exempt = new Set((await approvedExemptUserIds(session.program)).map(String));
+  const roster = await expectedRosterIncludingExempt(session);
+  return roster.filter((u) => !exempt.has(String(u._id)));
+}
+
+async function expectedRosterIncludingExempt(session) {
   if (session.isSpecialClass) {
     const ProfileModel = session.program === 'ROTC' ? Cadet : Student;
     const eligible = await ProfileModel.find({
@@ -60,8 +68,21 @@ async function markMissingAbsent(session, { recordedBy = null, remarks } = {}) {
   const verifiedIds = new Set(records.filter((r) => r.verified).map((r) => String(r.studentId)));
   const pendingIds = new Set(records.filter((r) => !r.verified).map((r) => String(r.studentId)));
 
+  // One attendance per trainee per day: anyone who already has a row for
+  // this day from another session (or a manual mark) isn't given a second.
+  const sameDay = await Attendance.find({
+    program: session.program,
+    date: { $gte: startOfDay(session.date), $lte: endOfDay(session.date) },
+    sessionId: { $ne: session._id },
+    studentId: { $in: roster.map((u) => u._id) },
+  }).select('studentId');
+  const hasDayRow = new Set(sameDay.map((r) => String(r.studentId)));
+
   const withoutRecord = roster.filter(
-    (u) => !verifiedIds.has(String(u._id)) && !pendingIds.has(String(u._id))
+    (u) =>
+      !verifiedIds.has(String(u._id)) &&
+      !pendingIds.has(String(u._id)) &&
+      !hasDayRow.has(String(u._id))
   );
   const pending = roster.filter((u) => pendingIds.has(String(u._id)));
 
@@ -81,6 +102,7 @@ async function markMissingAbsent(session, { recordedBy = null, remarks } = {}) {
           attendanceMethod: 'Manual',
           verified: true,
           autoAbsent: true,
+          finalized: false,
           remarks: note,
           recordedBy,
         })),
@@ -116,23 +138,10 @@ async function markMissingAbsent(session, { recordedBy = null, remarks } = {}) {
     );
   }
 
-  const newlyAbsent = [...withoutRecord, ...pending];
-  if (newlyAbsent.length) {
-    await Promise.all([
-      ...newlyAbsent.map((u) =>
-        notifyUser(u._id, {
-          title: 'Attendance recorded',
-          message: `You were marked Absent for ${session.title || 'the session'}.`,
-          type: 'attendance',
-          data: { sessionId: session._id },
-        })
-      ),
-      // Idempotent — recomputes from whatever attendance is actually on record.
-      ...newlyAbsent.map((u) => recalculateGrade(u._id, session.program)),
-    ]);
-  }
-
-  return newlyAbsent.length;
+  // No notification / grade update here: these rows stay pending until the
+  // officer finalizes the day (utils/attendanceFinalize.js), which is when
+  // the trainee receives their one attendance result for the day.
+  return withoutRecord.length + pending.length;
 }
 
 /**
